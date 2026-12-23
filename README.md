@@ -161,7 +161,7 @@ create policy "planner_state_anon_all"
 - 연간/주간 레이아웃 검증: 연간 = 좌측 고정(`sticky; left:0`) JAN~DEC 열 + 우측 1~31일 가로 스크롤(셀 365 + 없는 날짜 비활성 칸 7, 우측 상단 날짜 숫자, 사진·요약·점, 오늘 강조, 내부 스크롤 시 월 라벨 고정 확인) · 주간 = 월~일 상단 가로 나열 + 7열 세로형 컬럼(같은 상단 좌표·좌→우 순서, 계획 메모 박스 → 타임블록·행동 기록 세로 순서, 좁은 화면에서 7열 그리드 내부만 가로 스크롤·오늘 컬럼 자동 정렬)
 - 조작 검증: 기록·사진 첨부·타임블록 드래그 생성/이동/리사이즈/실행취소, 행동 체크·성공/실패 순환·트래커, 타임박스, 레포트 계산(시드 직접 계산과 일치), 목표 진행률 자동/수동, 카테고리 관리, JSON 백업/복원/초기화, v1 이전
 - PWA/동기화: 서비스 워커 `time-planner-shell-v2.1.0` 캐시 · 오프라인 새로고침 · Supabase 모의 서버로 연결/병합/자동 푸시/오류/해제
-- 상세: [`verify/TEST_REPORT.md`](verify/TEST_REPORT.md) · 실행 로그 `verify/test-logs/` · 스크린샷 `verify/screenshots/` (53장 + 라이브 반영 확인)
+- 상세: [`verify/TEST_REPORT.md`](verify/TEST_REPORT.md) · 실행 로그 `verify/test-logs/` · 스크린샷 `verify/screenshots/` (51장 + 라이브 반영 확인 6장)
 
 ```bash
 cd verify && python3 run_all.py
