@@ -1,6 +1,6 @@
 /* ══════════════════════════════════════════════════════════════
-   두들 플래너 v2 — app.js
-   블랙 앤 화이트 두들 플래너 · 바닐라 JS 단일 파일 앱
+   yesno planner v2.1.1 — app.js
+   블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
    (상태 · 계산 · 렌더링 · 이벤트)
    ══════════════════════════════════════════════════════════════ */
 (function () {
@@ -9,7 +9,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.1.0';
+  const APP_VERSION = '2.1.1';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -1187,7 +1187,7 @@
     const st = window.TimePlannerSync ? window.TimePlannerSync.getStatus() : { mode: 'local' };
     const cfg = window.TimePlannerSync ? window.TimePlannerSync.getConfig() : null;
     const themeCards = [['light', '라이트', I.sun], ['dark', '다크', I.moon], ['system', '시스템', I.monitor]].map(([m, l, ic]) => `<button type="button" class="opt-card ${state.settings.theme === m ? 'active' : ''}" data-action="set-theme" data-mode="${m}">${ic}${l}</button>`).join('');
-    const fontCards = Object.entries(FONTS).map(([k, f]) => `<button type="button" class="font-card ${state.settings.font === k ? 'active' : ''}" data-action="set-font" data-font="${k}"><span class="fc-sample" style="font-family:${f.stack}">두들 플래너 Aa 123</span><span class="fc-name">${esc(f.name)}</span></button>`).join('');
+    const fontCards = Object.entries(FONTS).map(([k, f]) => `<button type="button" class="font-card ${state.settings.font === k ? 'active' : ''}" data-action="set-font" data-font="${k}"><span class="fc-sample" style="font-family:${f.stack}">yesno planner Aa 123</span><span class="fc-name">${esc(f.name)}</span></button>`).join('');
     const catRows = state.categories.map(c => `<div class="cat-edit-row" data-cat-id="${c.id}">
         <button type="button" class="cat-swatch-btn shade-${clampShade(c.shade)}" data-action="cycle-shade" data-id="${c.id}" aria-label="${esc(c.name)} 톤 바꾸기 — 현재 톤 ${clampShade(c.shade) + 1}" title="눌러서 톤 바꾸기"></button>
         <input type="text" value="${esc(c.name)}" data-change="cat-name" data-id="${c.id}" aria-label="카테고리 이름" maxlength="24">
@@ -1258,7 +1258,7 @@
             <div><strong>데스크톱 Chrome · Edge</strong>주소창 오른쪽 설치 아이콘</div>
             <div><strong>Mac Safari</strong>파일 → ‘Dock에 추가’</div>
           </div>
-          <p class="about-line">두들 플래너 v${APP_VERSION} · 블랙 앤 화이트 두들 플래너 · 오프라인에서도 기록되고, 클라우드를 연결하면 기기끼리 자동으로 동기화돼요.</p>
+          <p class="about-line">yesno planner v${APP_VERSION} · 블랙 앤 화이트 시간 기록 다이어리 · 오프라인에서도 기록되고, 클라우드를 연결하면 기기끼리 자동으로 동기화돼요.</p>
         </section>
       </div>`;
   }
@@ -1614,7 +1614,7 @@
         const data = JSON.parse(String(reader.result));
         let raw = data && data.state ? data.state : data;
         if (raw && Array.isArray(raw.records) && !Array.isArray(raw.entries) && Array.isArray(raw.categories)) raw = migrateLegacyV1(raw);
-        if (!raw || typeof raw !== 'object' || !Array.isArray(raw.entries) || !Array.isArray(raw.categories)) throw new Error('두들 플래너 백업 파일 형식이 아니에요');
+        if (!raw || typeof raw !== 'object' || !Array.isArray(raw.entries) || !Array.isArray(raw.categories)) throw new Error('yesno planner 백업 파일 형식이 아니에요');
         const check = normalizeState(raw);
         confirmModal({
           title: '가져온 데이터로 덮어쓸까요?',

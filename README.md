@@ -1,6 +1,6 @@
-# 🖤 두들 플래너 (Doodle Planner) v2.1.0
+# 🖤 yesno planner v2.1.1
 
-**블랙 앤 화이트(Black & White) 두들 플래너 스타일의 시간 기록 다이어리 PWA**입니다.
+**블랙 앤 화이트(Black & White) 손글씨 두들 스타일의 시간 기록 다이어리 PWA**입니다.
 캘린더(월간·연간·주간·일간) · 행동 & 습관(오늘의 행동 · 성공·실패 표 · 행동 트래커) · 타임박스(Plan vs Actual) · 시간 레포트 · 목표 관리까지 10가지 핵심 화면을 담았어요.
 아이폰 · 아이패드 · 데스크톱(크롬/사파리)에서 반응형으로 동작하고, 홈 화면에 추가하면 오프라인에서도 앱처럼 쓸 수 있습니다.
 
@@ -29,7 +29,7 @@ python3 -m http.server 8080
 | `app.js` | 상태 관리 · 계산 · 렌더링 · 드래그 타임라인 · 이벤트 (바닐라 JS, 빌드 도구 없음) |
 | `sync.js` | Supabase 클라우드 동기화 어댑터 (미설정 시 로컬 모드로 조용히 동작) |
 | `manifest.json` | PWA 매니페스트 (이름 · 아이콘 · standalone · 바로가기) |
-| `sw.js` | 서비스 워커 — 앱 셸 오프라인 캐시 (`time-planner-shell-v2.1.0`) |
+| `sw.js` | 서비스 워커 — 앱 셸 오프라인 캐시 (`time-planner-shell-v2.1.1`) |
 | `icons/icon.svg`, `maskable.svg` | 앱 아이콘 원본 SVG (풀블리드 딥 블랙 + 화이트 플래너 심볼) |
 | `icons/icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`, `favicon-16.png` | 생성된 PNG 아이콘 (안쪽 원형 프레임 없음) |
 | `icons/favicon.svg` | 파비콘 |
@@ -90,7 +90,7 @@ python3 -m http.server 8080
 
 ## 7. PWA · 백업 · 클라우드 동기화
 
-- `manifest.json` + `sw.js`(`time-planner-shell-v2.1.0`)로 앱 셸 14개 파일을 오프라인 캐시. 홈 화면에 추가하면 standalone 앱으로 열려요.
+- `manifest.json` + `sw.js`(`time-planner-shell-v2.1.1`)로 앱 셸 14개 파일을 오프라인 캐시. 홈 화면에 추가하면 standalone 앱으로 열려요.
 - 모든 데이터는 `localStorage`의 `time-planner-state-v2`에 즉시 저장.
 - 설정 → **JSON 내보내기 / JSON 가져오기(덮어쓰기 확인 모달) / 전체 초기화**. 내보낸 파일에는 기록·타임블록·행동·목표·사진이 모두 들어 있고, v1 백업 파일도 자동으로 변환해 가져옵니다.
 - v1(`time-planner-state-v1`) 데이터가 남아 있으면 첫 실행 시 v2로 조용히 이전합니다(기록 → 기록+타임블록, 할 일 → 기록, 습관 → 행동, 카테고리는 영역을 자동 추정).
@@ -160,7 +160,7 @@ create policy "planner_state_anon_all"
 - **699 PASS / 0 FAIL** — 데스크톱(1440×950) · 아이패드(820×1180) · 모바일(390×844) × 10개 핵심 화면(+설정): 콘솔 에러 0건 · 페이지 가로 넘침 0px(연간/주간은 내부 스크롤 컨테이너만 스크롤) · 금액/시급 요소 0건
 - 연간/주간 레이아웃 검증: 연간 = 좌측 고정(`sticky; left:0`) JAN~DEC 열 + 우측 1~31일 가로 스크롤(셀 365 + 없는 날짜 비활성 칸 7, 우측 상단 날짜 숫자, 사진·요약·점, 오늘 강조, 내부 스크롤 시 월 라벨 고정 확인) · 주간 = 월~일 상단 가로 나열 + 7열 세로형 컬럼(같은 상단 좌표·좌→우 순서, 계획 메모 박스 → 타임블록·행동 기록 세로 순서, 좁은 화면에서 7열 그리드 내부만 가로 스크롤·오늘 컬럼 자동 정렬)
 - 조작 검증: 기록·사진 첨부·타임블록 드래그 생성/이동/리사이즈/실행취소, 행동 체크·성공/실패 순환·트래커, 타임박스, 레포트 계산(시드 직접 계산과 일치), 목표 진행률 자동/수동, 카테고리 관리, JSON 백업/복원/초기화, v1 이전
-- PWA/동기화: 서비스 워커 `time-planner-shell-v2.1.0` 캐시 · 오프라인 새로고침 · Supabase 모의 서버로 연결/병합/자동 푸시/오류/해제
+- PWA/동기화: 서비스 워커 `time-planner-shell-v2.1.1` 캐시 · 오프라인 새로고침 · Supabase 모의 서버로 연결/병합/자동 푸시/오류/해제
 - 상세: [`verify/TEST_REPORT.md`](verify/TEST_REPORT.md) · 실행 로그 `verify/test-logs/` · 스크린샷 `verify/screenshots/` (51장 + 라이브 반영 확인 6장)
 
 ```bash

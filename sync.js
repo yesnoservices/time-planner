@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   두들 플래너 v2 — sync.js
+   yesno planner v2 — sync.js
    Supabase 클라우드 동기화 어댑터 (설정 전에는 로컬 모드로 조용히 동작)
 
    - planner_state 테이블에 { id, state(jsonb), updated_at } 행 하나로 저장

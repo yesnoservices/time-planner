@@ -1,7 +1,7 @@
 {
-  "name": "두들 플래너 — 블랙 앤 화이트 시간 기록 다이어리",
-  "short_name": "두들 플래너",
-  "description": "캘린더 · 행동 습관 · 타임박스 · 시간 레포트 · 목표 관리까지 담은 블랙 앤 화이트 두들 플래너 PWA.",
+  "name": "yesno planner",
+  "short_name": "yesno planner",
+  "description": "캘린더 · 행동 습관 · 타임박스 · 시간 레포트 · 목표 관리까지 담은 블랙 앤 화이트 yesno planner PWA.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./index.html",
