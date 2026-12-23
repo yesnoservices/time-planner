@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko" data-theme="light" data-accent="cobalt" data-font="pretendard" data-view="today">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>시간가치 플래너 — 시간을 돈으로 환산하는 하루 다이어리</title>
+  <meta name="description" content="하루의 시간을 나의 기준 시급과 카테고리 배율로 환산해 기록하는 두들 플래너. 24시간 원형 차트, 캘린더, 할 일, 습관, 리포트, 클라우드 동기화.">
+  <meta name="theme-color" content="#F3EDE0">
+  <meta name="color-scheme" content="light dark">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="시간가치">
+
+  <!-- prevent theme flash: apply saved appearance before first paint -->
+  <script>
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('time-planner-state-v1') || 'null');
+        var set = s && s.settings;
+        if (set) {
+          var t = set.theme || 'light';
+          if (t === 'system') t = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+          document.documentElement.dataset.theme = t;
+          if (set.accent) document.documentElement.dataset.accent = set.accent;
+          if (set.font) document.documentElement.dataset.font = set.font;
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <!-- fonts (fallback to system fonts when offline) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <button type="button" class="brand" data-action="nav" data-view="today" aria-label="시간가치 플래너 홈">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.3V12l3.1 2"/></svg>
+        </span>
+        <span class="brand-text"><strong>시간가치</strong><em>플래너</em></span>
+      </button>
+
+      <nav class="top-tabs" aria-label="화면 전환">
+        <button type="button" data-action="nav" data-view="today">오늘</button>
+        <button type="button" data-action="nav" data-view="plan">캘린더·할일</button>
+        <button type="button" data-action="nav" data-view="report">리포트</button>
+        <button type="button" data-action="nav" data-view="settings">설정</button>
+      </nav>
+
+      <div class="header-right">
+        <button type="button" class="sync-chip" data-action="nav" data-view="settings" data-sync-chip data-mode="local" aria-label="동기화 상태 — 설정으로 이동">
+          <span class="sync-dot"></span><span>로컬 모드</span>
+        </button>
+        <button type="button" class="icon-btn" id="theme-toggle" data-action="toggle-theme" aria-label="테마 전환"></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <section class="view active" id="view-today" aria-label="오늘">
+      <div id="today-hero"></div>
+      <div class="today-grid">
+        <div class="today-left">
+          <div id="slot-composer"></div>
+          <div id="slot-timeline"></div>
+          <div id="slot-today-todos" class="today-plan-extra"></div>
+          <div id="slot-today-habits" class="today-plan-extra"></div>
+        </div>
+        <div class="today-right">
+          <div id="slot-chart"></div>
+          <div id="slot-summary"></div>
+          <div id="slot-today-calendar" class="today-plan-extra"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-plan" aria-label="캘린더와 할 일">
+      <div id="plan-hero"></div>
+      <div class="plan-grid">
+        <div id="slot-plan-calendar"></div>
+        <div class="plan-side">
+          <div id="slot-plan-todos"></div>
+          <div id="slot-plan-habits"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-report" aria-label="리포트">
+      <div id="slot-report"></div>
+    </section>
+
+    <section class="view" id="view-settings" aria-label="설정">
+      <div id="slot-settings"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-tabs" aria-label="하단 탭">
+    <button type="button" data-action="nav" data-view="today">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3.2 2"/></svg>
+      <span>오늘</span>
+    </button>
+    <button type="button" data-action="nav" data-view="plan">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8.5 14l2.3 2.3 4.2-4.4"/></svg>
+      <span>캘린더·할일</span>
+    </button>
+    <button type="button" data-action="nav" data-view="report">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20h17M6.5 20v-8M12 20V4.5M17.5 20v-6"/></svg>
+      <span>리포트</span>
+    </button>
+    <button type="button" data-action="nav" data-view="settings">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h8M16 7h4M4 17h4M12 17h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      <span>설정</span>
+    </button>
+  </nav>
+
+  <div id="toast-root" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <input type="file" id="import-file" accept="application/json,.json" hidden>
+
+  <noscript>
+    <div style="padding:24px;text-align:center;font-weight:700">시간가치 플래너를 쓰려면 브라우저에서 JavaScript를 켜 주세요.</div>
+  </noscript>
+
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
