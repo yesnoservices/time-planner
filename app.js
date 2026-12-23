@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.3.0 — app.js
+   yesno planner v2.4.0 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
-   (상태 · 계산 · 렌더링 · 이벤트 · 사진 크게 보기 라이트박스)
+   (상태 · 계산 · 렌더링 · 이벤트 · 15분 단위 기록 시간/지속 시간 · 타임블록 연동)
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -9,7 +9,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.3.0';
+  const APP_VERSION = '2.4.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -135,6 +135,43 @@
     if (h) return `${h}시간`;
     return `${m}분`;
   }
+
+  // v2.4.0 — 기록(entry)의 15분 단위 시작/종료 시간과 지속 시간
+  // 구버전 기록(entry.hour만 있음)은 hour * 60분으로 자연스럽게 읽는다.
+  const ENTRY_STEP_MIN = 15;
+  const ENTRY_DAY_START_MIN = 6 * 60;
+  function isQuarterMin(v) {
+    return typeof v === 'number' && isFinite(v) && v >= 0 && v <= 1440 && v % ENTRY_STEP_MIN === 0;
+  }
+  function entryStartMin(e) {
+    if (!e) return null;
+    if (e.startMin != null && isFinite(Number(e.startMin))) return clamp(Math.round(Number(e.startMin)), 0, 1440);
+    if (e.hour != null && isFinite(Number(e.hour))) return clamp(Math.round(Number(e.hour)) * 60, 0, 1440);
+    return null;
+  }
+  function entryEndMin(e) {
+    if (!e || e.endMin == null || !isFinite(Number(e.endMin))) return null;
+    const sm = entryStartMin(e), em = clamp(Math.round(Number(e.endMin)), 0, 1440);
+    return sm != null && em > sm ? em : null;
+  }
+  function entryDurationMin(e) {
+    const sm = entryStartMin(e), em = entryEndMin(e);
+    return (sm != null && em != null && em > sm) ? em - sm : 0;
+  }
+  function entryTimeLabel(e, opts) {
+    opts = opts || {};
+    const sm = entryStartMin(e);
+    if (sm == null) return '';
+    const em = entryEndMin(e);
+    if (opts.range && em != null) return `${minToHHMM(sm)}–${minToHHMM(em)} (${formatDuration(em - sm)})`;
+    return minToHHMM(sm);
+  }
+  function sortEntriesByTime(a, b) {
+    const am = entryStartMin(a), bm = entryStartMin(b);
+    const av = am == null ? 99999 : am, bv = bm == null ? 99999 : bm;
+    if (av !== bv) return av - bv;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  }
   function formatAgo(ts) {
     if (!ts) return '';
     const diff = Math.max(0, Date.now() - ts);
@@ -210,11 +247,19 @@
       id: String(c.id), name: String(c.name || '이름 없음'), area: AREAS.some(a => a.id === c.area) ? c.area : 'work',
       shade: clampShade(c.shade), createdAt: c.createdAt || 0, updatedAt: c.updatedAt || 0
     }));
-    s.entries = s.entries.filter(e => e && e.id && e.date).map(e => ({
-      id: String(e.id), date: String(e.date), hour: (e.hour === 0 || e.hour) && isFinite(Number(e.hour)) ? clamp(Number(e.hour), 0, 24) : null,
-      title: String(e.title || ''), memo: String(e.memo || ''), done: !!e.done, photoId: e.photoId ? String(e.photoId) : null,
-      createdAt: e.createdAt || 0, updatedAt: e.updatedAt || 0
-    }));
+    s.entries = s.entries.filter(e => e && e.id && e.date).map(e => {
+      const startRaw = e.startMin != null && e.startMin !== '' && isFinite(Number(e.startMin)) ? Number(e.startMin) : null;
+      const startMin = isQuarterMin(startRaw) ? startRaw : null;
+      const endRaw = e.endMin != null && e.endMin !== '' && isFinite(Number(e.endMin)) ? Number(e.endMin) : null;
+      let endMin = isQuarterMin(endRaw) ? endRaw : null;
+      if (startMin == null || endMin == null || endMin <= startMin) endMin = null;
+      return {
+        id: String(e.id), date: String(e.date), hour: (e.hour === 0 || e.hour) && isFinite(Number(e.hour)) ? clamp(Number(e.hour), 0, 24) : null,
+        startMin, endMin, linkedBlockId: e.linkedBlockId ? String(e.linkedBlockId) : null,
+        title: String(e.title || ''), memo: String(e.memo || ''), done: !!e.done, photoId: e.photoId ? String(e.photoId) : null,
+        createdAt: e.createdAt || 0, updatedAt: e.updatedAt || 0
+      };
+    });
     s.blocks = s.blocks.filter(b => b && b.id && b.date).map(b => ({
       id: String(b.id), date: String(b.date), kind: b.kind === 'plan' ? 'plan' : 'actual', title: String(b.title || ''),
       start: /^\d{1,2}:\d{2}$/.test(b.start || '') ? b.start : '09:00', end: /^\d{1,2}:\d{2}$/.test(b.end || '') ? b.end : '10:00',
@@ -437,11 +482,7 @@
   function areaName(id) { const a = AREAS.find(x => x.id === id); return a ? a.name : id; }
   function sortedActions() { return state.actions.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); }
   function entriesOn(date) {
-    return state.entries.filter(e => e.date === date).sort((a, b) => {
-      const ah = a.hour == null ? 99 : a.hour, bh = b.hour == null ? 99 : b.hour;
-      if (ah !== bh) return ah - bh;
-      return (a.createdAt || 0) - (b.createdAt || 0);
-    });
+    return state.entries.filter(e => e.date === date).sort(sortEntriesByTime);
   }
   function blocksOn(date) {
     return state.blocks.filter(b => b.date === date).sort((a, b) => blockStartMin(a) - blockStartMin(b) || (a.createdAt || 0) - (b.createdAt || 0));
@@ -544,9 +585,7 @@
       items.push({ id: e.photoId, dataUrl: p.dataUrl, date: e.date, title: e.title || '', memo: e.memo || '' });
     };
     const sorted = state.entries.slice().sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)) ||
-      (a.hour == null ? 99 : a.hour) - (b.hour == null ? 99 : b.hour) ||
-      (a.createdAt || 0) - (b.createdAt || 0));
+      String(a.date).localeCompare(String(b.date)) || sortEntriesByTime(a, b));
     if (date) sorted.filter(e => e.date === date).forEach(pushEntry);
     else sorted.forEach(pushEntry);
     // 아직 저장되지 않은 새 사진(모달 미리보기)도 목록에 포함
@@ -693,7 +732,7 @@
     const cells = grid.map(ds => {
       const d = fromDateStr(ds);
       const inMonth = d.getMonth() === m && d.getFullYear() === y;
-      const es = (eIdx.get(ds) || []).slice().sort((a, b) => (a.hour == null ? 99 : a.hour) - (b.hour == null ? 99 : b.hour) || (a.createdAt || 0) - (b.createdAt || 0));
+      const es = (eIdx.get(ds) || []).slice().sort(sortEntriesByTime);
       const bs = (bIdx.get(ds) || []).slice().sort((a, b) => blockStartMin(a) - blockStartMin(b));
       const photo = mcellPhoto(es);
       const dots = bs.slice(0, 4).map(b => `<span class="mcell-dot" style="background:var(--sh${shadeOfCatId(b.categoryId)})"></span>`).join('');
@@ -727,7 +766,7 @@
           continue;
         }
         const ds = `${y}-${pad2(m + 1)}-${pad2(d)}`;
-        const es = (eIdx.get(ds) || []).slice().sort((a, b) => (a.hour == null ? 99 : a.hour) - (b.hour == null ? 99 : b.hour) || (a.createdAt || 0) - (b.createdAt || 0));
+        const es = (eIdx.get(ds) || []).slice().sort(sortEntriesByTime);
         const bs = bIdx.get(ds) || [];
         const has = es.length || bs.length;
         if (has) totalDays++;
@@ -764,7 +803,8 @@
     const photo = e.photoId && state.photos[e.photoId] ? state.photos[e.photoId].dataUrl : null;
     const cls = opts.week ? 'wentry' : 'entry-row';
     if (opts.week) {
-      const time = e.hour != null ? `<span class="wentry-time hand">${pad2(e.hour)}:00</span>` : '';
+      const sm = entryStartMin(e);
+      const time = sm != null ? `<span class="wentry-time hand">${minToHHMM(sm)}</span>` : '';
       return `<div class="${cls} ${e.done ? 'done' : ''}">
         <button type="button" class="rcheck" data-action="toggle-entry" data-id="${e.id}" aria-label="${esc(e.title)} 완료 전환">${e.done ? I.check : ''}</button>
         <button type="button" class="wentry-main" data-action="open-entry" data-id="${e.id}">
@@ -773,9 +813,11 @@
           ${photo ? `<img class="wentry-photo photo-thumb" src="${photo}" alt="${esc(e.title || '기록')} 사진" data-photo-open="${e.photoId}" data-photo-date="${e.date}" title="사진 크게 보기">` : ''}
         </button></div>`;
     }
+    const timeLabel = entryTimeLabel(e, { range: true });
     return `<div class="${cls} ${e.done ? 'done' : ''}">
       <button type="button" class="rcheck" data-action="toggle-entry" data-id="${e.id}" aria-label="${esc(e.title)} 완료 전환">${e.done ? I.check : ''}</button>
       <button type="button" class="entry-main" data-action="open-entry" data-id="${e.id}">
+        ${timeLabel ? `<span class="entry-time">${esc(timeLabel)}</span>` : ''}
         <span class="entry-title">${esc(e.title || '메모')}</span>
         ${e.memo ? `<span class="entry-memo hand">${esc(e.memo)}</span>` : ''}
         ${photo ? `<img class="entry-photo photo-thumb" src="${photo}" alt="${esc(e.title || '기록')} 사진" data-photo-open="${e.photoId}" data-photo-date="${e.date}" title="사진 크게 보기">` : ''}
@@ -801,7 +843,7 @@
     const cols = days.map(ds => {
       const d = fromDateStr(ds);
       const bs = (bIdx.get(ds) || []).slice().sort((a, b) => blockStartMin(a) - blockStartMin(b) || (a.createdAt || 0) - (b.createdAt || 0));
-      const es = (eIdx.get(ds) || []).slice().sort((a, b) => (a.hour == null ? 99 : a.hour) - (b.hour == null ? 99 : b.hour) || (a.createdAt || 0) - (b.createdAt || 0));
+      const es = (eIdx.get(ds) || []).slice().sort(sortEntriesByTime);
       const planItems = es.map(x => entryRowHtml(x, { week: true })).join('');
       const blockItems = bs.map(b => `<button type="button" class="wblock ${b.kind === 'plan' ? 'plan' : ''} shade-${shadeOfCatId(b.categoryId)}" data-action="open-block" data-id="${b.id}" title="${esc(b.title)}">
           <span class="wblock-time">${b.start}–${b.end}<span class="wblock-kind">${b.kind === 'plan' ? '계획' : '실행'}</span></span>
@@ -881,14 +923,14 @@
     const actMin = bs.filter(b => b.kind === 'actual').reduce((t, b) => t + durationMin(b.start, b.end), 0);
     const rows = [];
     for (let h = 6; h <= 24; h++) {
-      const hEntries = es.filter(e => e.hour === h);
+      const hEntries = es.filter(e => { const sm = entryStartMin(e); return sm != null && sm >= ENTRY_DAY_START_MIN && Math.floor(sm / 60) === h; });
       const hBlocks = h === 24 ? [] : bs.filter(b => Math.floor(blockStartMin(b) / 60) === h);
       rows.push(`<div class="hour-row ${hEntries.length || hBlocks.length ? 'has-items' : ''}" data-hour="${h}">
         <span class="hour-label">${pad2(h)}:00</span>
         <div class="hour-items">${hEntries.map(e => entryRowHtml(e)).join('')}${hBlocks.map(hourBlockHtml).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="${h}" aria-label="${h}시 항목 추가">＋</button></div>
       </div>`);
     }
-    const untimed = es.filter(e => e.hour == null || e.hour < 6);
+    const untimed = es.filter(e => { const sm = entryStartMin(e); return sm == null || sm < ENTRY_DAY_START_MIN; });
     const untimedHtml = `<div class="hour-row untimed"><span class="hour-label">메모</span><div class="hour-items">${untimed.map(e => entryRowHtml(e)).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="" aria-label="시간 미지정 항목 추가">＋</button></div></div>`;
     return pageHead('CALENDAR · DAY', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('day-prev', 'day-today', 'day-next', null, `<button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>`))
       + `<div class="month-legend"><span>할 일·기록 <b>${es.length}개</b></span><span>실행 <b>${formatDuration(actMin)}</b></span><span>계획 <b>${formatDuration(planMin)}</b></span>${ds === today ? '<span>오늘</span>' : ''}</div>`
@@ -1154,7 +1196,8 @@
     });
     state.entries.forEach(e => {
       if (((e.title || '') + ' ' + (e.memo || '')).toLowerCase().includes(q)) {
-        res.push({ kind: 'entry', id: e.id, date: e.date, title: e.title || '메모', dateLabel: fmtMD(e.date), meta: `${e.hour != null ? pad2(e.hour) + ':00 · ' : ''}${e.done ? '완료' : '미완료'}${e.memo ? ' · ' + e.memo : ''}` });
+        const sm = entryStartMin(e);
+        res.push({ kind: 'entry', id: e.id, date: e.date, title: e.title || '메모', dateLabel: fmtMD(e.date), meta: `${sm != null ? minToHHMM(sm) + ' · ' : ''}${e.done ? '완료' : '미완료'}${e.memo ? ' · ' + e.memo : ''}` });
       }
     });
     res.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -1422,12 +1465,70 @@
   function renderSettings() { const el = $('#view-settings'); el.innerHTML = settingsHtml(); updateStatusUI(); }
 
   // ───────────────────────── modal forms ─────────────────────────
-  function hourOptions(sel) {
-    let out = `<option value="" ${sel == null ? 'selected' : ''}>시간 미지정</option>`;
-    const s = sel == null ? null : Number(sel);
-    if (s != null && s >= 0 && s < 6) out += `<option value="${s}" selected>${pad2(s)}:00</option>`;
-    for (let h = 6; h <= 24; h++) out += `<option value="${h}" ${s === h ? 'selected' : ''}>${pad2(h)}:00</option>`;
+  function entryStartOptions(selMin) {
+    let out = `<option value="" ${selMin == null ? 'selected' : ''}>시간 미지정</option>`;
+    const mins = [];
+    for (let m = ENTRY_DAY_START_MIN; m <= 23 * 60 + 45; m += ENTRY_STEP_MIN) mins.push(m);
+    // 구버전(0~5시, 24:00) 기록을 편집할 때는 그 값도 유지한다.
+    if (selMin != null && (selMin < ENTRY_DAY_START_MIN || selMin > 23 * 60 + 45)) mins.push(selMin);
+    mins.sort((a, b) => a - b);
+    let prev = null;
+    mins.forEach(m => {
+      if (m === prev) return;
+      prev = m;
+      out += `<option value="${m}" ${selMin === m ? 'selected' : ''}>${minToHHMM(m)}</option>`;
+    });
     return out;
+  }
+  function entryEndOptions(startMin, selEndMin) {
+    let out = `<option value="" ${selEndMin == null ? 'selected' : ''}>지정 안 함 (시각만)</option>`;
+    if (startMin == null) return out;
+    const first = Math.ceil((startMin + 1) / ENTRY_STEP_MIN) * ENTRY_STEP_MIN;
+    for (let m = first; m <= 1440; m += ENTRY_STEP_MIN) {
+      out += `<option value="${m}" ${selEndMin === m ? 'selected' : ''}>${minToHHMM(m)}</option>`;
+    }
+    return out;
+  }
+  function selectedMin(sel) {
+    if (!sel || sel.value === '') return null;
+    const n = Number(sel.value);
+    return isFinite(n) ? n : null;
+  }
+  function refreshEntryEndOptions(form, preferredEnd) {
+    const startSel = form.querySelector('[name="startMin"]');
+    const endSel = form.querySelector('[name="endMin"]');
+    if (!startSel || !endSel) return;
+    const startMin = selectedMin(startSel);
+    let endMin = preferredEnd != null ? preferredEnd : selectedMin(endSel);
+    if (endMin != null && (startMin == null || endMin <= startMin)) endMin = null;
+    endSel.innerHTML = entryEndOptions(startMin, endMin);
+  }
+  function syncEntryTimeUI(form) {
+    const startSel = form.querySelector('[name="startMin"]');
+    const endSel = form.querySelector('[name="endMin"]');
+    const startMin = selectedMin(startSel), endMin = selectedMin(endSel);
+    const valid = startMin != null && endMin != null && endMin > startMin;
+    const badge = form.querySelector('[data-duration-badge]');
+    if (badge) {
+      badge.textContent = valid ? formatDuration(endMin - startMin) : '—';
+      badge.classList.toggle('empty', !valid);
+    }
+    const box = form.querySelector('[data-entry-link-box]');
+    const cb = form.querySelector('input[name="linkBlock"]');
+    const cat = form.querySelector('select[name="blockCategoryId"]');
+    if (box) box.hidden = !valid;
+    if (!valid) {
+      if (cb) cb.disabled = true;
+      if (cat) cat.disabled = true;
+      return;
+    }
+    if (cb) cb.disabled = false;
+    // 새 기록에서 종료 시간을 처음 선택하면 타임블록·레포트 연동을 기본 활성화한다.
+    if (form.dataset.new === '1' && cb && !form.dataset.linkTouched && !form.dataset.autoLinked) {
+      cb.checked = true;
+      form.dataset.autoLinked = '1';
+    }
+    if (cat) cat.disabled = !(cb && cb.checked);
   }
   function timeOptions(kind, sel) {
     const from = kind === 'start' ? 0 : 15, to = kind === 'start' ? 23 * 60 + 45 : 24 * 60;
@@ -1440,25 +1541,37 @@
     opts = opts || {};
     const e = opts.id ? state.entries.find(x => x.id === opts.id) : null;
     const date = e ? e.date : opts.date;
-    const hour = e ? e.hour : (opts.hour === '' || opts.hour == null ? null : Number(opts.hour));
+    const startMin = e ? entryStartMin(e) : (opts.hour === '' || opts.hour == null ? null : clamp(Number(opts.hour), 0, 24) * 60);
+    const endMin = e ? entryEndMin(e) : null;
     const photoId = e ? e.photoId : null;
     const photoOk = photoId && state.photos[photoId];
+    const linked = e && e.linkedBlockId ? state.blocks.find(b => b.id === e.linkedBlockId) : null;
+    const linkChecked = !!(linked && e && e.linkedBlockId);
+    const canLink = startMin != null && endMin != null && endMin > startMin;
+    const catId = (linked && linked.categoryId) || (state.categories[0] && state.categories[0].id) || '';
     openModal(`<div class="modal-head"><h3>${e ? '기록 수정' : '기록 추가'}</h3><button type="button" class="icon-btn sm" data-action="modal-close" aria-label="닫기">${I.x}</button></div>
-      <form class="modal-form" data-form="entry" data-id="${e ? e.id : ''}" data-date="${date}" autocomplete="off">
+      <form class="modal-form" data-form="entry" data-id="${e ? e.id : ''}" data-date="${date}" data-new="${e ? '0' : '1'}" autocomplete="off">
         <p class="page-sub" style="margin-top:-8px">${fmtKoLong(date)}</p>
         <label class="field"><span>할 일 · 기록</span><input type="text" name="title" value="${esc(e ? e.title : '')}" placeholder="예: 로고 시안 2차 정리" maxlength="70" required></label>
         <label class="field"><span>메모 (손글씨 한 줄)</span><textarea name="memo" rows="2" maxlength="300" placeholder="오늘의 한 줄 메모">${esc(e ? e.memo : '')}</textarea></label>
-        <div class="field-row">
-          <label class="field"><span>시간대</span><select name="hour">${hourOptions(hour)}</select></label>
-          <div class="field"><span>사진 (로컬 이미지 · 썸네일)</span>
-            <div class="photo-box">
-              <img class="photo-preview${photoOk ? ' photo-thumb' : ''}" data-photo-preview src="${photoOk ? state.photos[photoId].dataUrl : ''}" ${photoOk ? '' : 'hidden'} alt="첨부 사진 미리보기" ${photoOk ? `data-photo-open="${photoId}" data-photo-date="${esc(date)}" title="사진 크게 보기"` : ''}>
-              <div class="photo-actions">
-                <input type="file" accept="image/*" id="entry-photo-input" data-change="entry-photo" hidden>
-                <input type="hidden" name="photoId" value="${photoOk ? photoId : ''}">
-                <button type="button" class="btn sm" data-action="pick-photo">${I.photo} 사진 선택</button>
-                <button type="button" class="btn sm ghost" data-action="remove-photo" ${photoOk ? '' : 'hidden'}>빼기</button>
-              </div>
+        <div class="field-row three entry-time-row">
+          <label class="field"><span>시작 시간 (15분 단위)</span><select name="startMin" data-change="entry-start">${entryStartOptions(startMin)}</select></label>
+          <label class="field"><span>종료 시간 (지속 시간)</span><select name="endMin" data-change="entry-end">${entryEndOptions(startMin, endMin)}</select></label>
+          <div class="field"><span>지속 시간</span><div class="duration-badge ${canLink ? '' : 'empty'}" data-duration-badge aria-live="polite">${canLink ? formatDuration(endMin - startMin) : '—'}</div></div>
+        </div>
+        <div class="entry-link-box" data-entry-link-box ${canLink ? '' : 'hidden'}>
+          <label class="entry-link-toggle"><input type="checkbox" name="linkBlock" data-change="entry-link-toggle" ${linkChecked ? 'checked' : ''} ${canLink ? '' : 'disabled'}><span>실행 타임블록·레포트에도 함께 기록</span></label>
+          <label class="field entry-link-cat"><span>블록 카테고리</span><select name="blockCategoryId" data-change="entry-link-cat" ${canLink && linkChecked ? '' : 'disabled'}>${state.categories.map(c => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+          <p class="entry-link-note">저장하면 실행(Actual) 타임블록이 함께 만들어지고 시간 레포트에 반영돼요.</p>
+        </div>
+        <div class="field"><span>사진 (로컬 이미지 · 썸네일)</span>
+          <div class="photo-box">
+            <img class="photo-preview${photoOk ? ' photo-thumb' : ''}" data-photo-preview src="${photoOk ? state.photos[photoId].dataUrl : ''}" ${photoOk ? '' : 'hidden'} alt="첨부 사진 미리보기" ${photoOk ? `data-photo-open="${photoId}" data-photo-date="${esc(date)}" title="사진 크게 보기"` : ''}>
+            <div class="photo-actions">
+              <input type="file" accept="image/*" id="entry-photo-input" data-change="entry-photo" hidden>
+              <input type="hidden" name="photoId" value="${photoOk ? photoId : ''}">
+              <button type="button" class="btn sm" data-action="pick-photo">${I.photo} 사진 선택</button>
+              <button type="button" class="btn sm ghost" data-action="remove-photo" ${photoOk ? '' : 'hidden'}>빼기</button>
             </div>
           </div>
         </div>
@@ -1468,6 +1581,8 @@
           <button type="submit" class="btn primary">${e ? '저장' : '기록 추가'}</button>
         </div>
       </form>`);
+    const form = $('#modal-root form[data-form="entry"]');
+    if (form) syncEntryTimeUI(form);
   }
 
   // ───────────────────────── block templates (★ 자주 쓰는 블록) ─────────────────────────
@@ -1667,6 +1782,31 @@
   }
 
   // ───────────────────────── mutations ─────────────────────────
+  // 기록에 연결된 실행(Actual) 타임블록을 함께 만들거나 수정하고, 연동 해제 시 정리한다.
+  function syncEntryBlockLink(item, wantLink, categoryId, ts) {
+    const existingIdx = item.linkedBlockId ? state.blocks.findIndex(b => b.id === item.linkedBlockId) : -1;
+    if (!wantLink) {
+      if (existingIdx >= 0) {
+        state.blocks.splice(existingIdx, 1);
+        state.tombstones.blocks[item.linkedBlockId] = ts;
+      }
+      item.linkedBlockId = null;
+      return;
+    }
+    const sm = entryStartMin(item), em = entryEndMin(item);
+    if (sm == null || em == null || em <= sm) { item.linkedBlockId = null; return; }
+    const catIds = new Set(state.categories.map(c => c.id));
+    const cat = catIds.has(categoryId) ? categoryId : ((state.categories[0] && state.categories[0].id) || '');
+    const start = minToHHMM(sm), end = minToHHMM(em);
+    if (existingIdx >= 0) {
+      const b = state.blocks[existingIdx];
+      Object.assign(b, { date: item.date, kind: 'actual', title: item.title, start, end, categoryId: cat, updatedAt: ts });
+    } else {
+      const bid = uid('blk');
+      state.blocks.push({ id: bid, date: item.date, kind: 'actual', title: item.title, start, end, categoryId: cat, createdAt: ts, updatedAt: ts });
+      item.linkedBlockId = bid;
+    }
+  }
   function toggleEntry(id) {
     const e = state.entries.find(x => x.id === id); if (!e) return;
     e.done = !e.done; e.updatedAt = nowTs(); mutate();
@@ -1674,23 +1814,43 @@
   function deleteEntryWithUndo(id) {
     const idx = state.entries.findIndex(x => x.id === id); if (idx < 0) return;
     const item = state.entries.splice(idx, 1)[0];
+    const ts = nowTs();
     const prevTomb = state.tombstones.entries[id] || 0;
-    state.tombstones.entries[id] = nowTs();
+    state.tombstones.entries[id] = ts;
+    let linkedBlock = null, prevBlockTomb = 0;
+    if (item.linkedBlockId) {
+      const bi = state.blocks.findIndex(b => b.id === item.linkedBlockId);
+      if (bi >= 0) {
+        linkedBlock = state.blocks.splice(bi, 1)[0];
+        prevBlockTomb = state.tombstones.blocks[linkedBlock.id] || 0;
+        state.tombstones.blocks[linkedBlock.id] = ts;
+      }
+    }
     closeModal(); mutate();
     showToast('기록을 삭제했어요', { actionLabel: '실행취소', onAction: () => {
       if (prevTomb) state.tombstones.entries[id] = prevTomb; else delete state.tombstones.entries[id];
-      item.updatedAt = nowTs(); state.entries.push(item); mutate(); showToast('되돌렸어요');
+      item.updatedAt = nowTs(); state.entries.push(item);
+      if (linkedBlock) {
+        if (prevBlockTomb) state.tombstones.blocks[linkedBlock.id] = prevBlockTomb; else delete state.tombstones.blocks[linkedBlock.id];
+        linkedBlock.updatedAt = nowTs(); state.blocks.push(linkedBlock);
+      }
+      mutate(); showToast('되돌렸어요');
     } });
   }
   function deleteBlockWithUndo(id) {
     const idx = state.blocks.findIndex(x => x.id === id); if (idx < 0) return;
+    const ts = nowTs();
     const item = state.blocks.splice(idx, 1)[0];
     const prevTomb = state.tombstones.blocks[id] || 0;
-    state.tombstones.blocks[id] = nowTs();
+    state.tombstones.blocks[id] = ts;
+    const linkedEntries = state.entries.filter(e => e.linkedBlockId === id);
+    linkedEntries.forEach(e => { e.linkedBlockId = null; e.updatedAt = ts; });
     closeModal(); mutate();
     showToast('타임블록을 삭제했어요', { actionLabel: '실행취소', onAction: () => {
       if (prevTomb) state.tombstones.blocks[id] = prevTomb; else delete state.tombstones.blocks[id];
-      item.updatedAt = nowTs(); state.blocks.push(item); mutate(); showToast('되돌렸어요');
+      item.updatedAt = nowTs(); state.blocks.push(item);
+      linkedEntries.forEach(e => { e.linkedBlockId = id; e.updatedAt = nowTs(); });
+      mutate(); showToast('되돌렸어요');
     } });
   }
   function updateBlockTimes(id, start, end) {
@@ -2269,15 +2429,29 @@
       const title = String(fd.get('title') || '').trim();
       if (!title) { showToast('할 일 · 기록 제목을 입력해 주세요'); return; }
       const memo = String(fd.get('memo') || '').trim();
-      const hv = String(fd.get('hour') || ''); const hour = hv === '' ? null : Number(hv);
+      const stRaw = String(fd.get('startMin') || ''); const startMin = stRaw === '' ? null : Number(stRaw);
+      const enRaw = String(fd.get('endMin') || ''); let endMin = enRaw === '' ? null : Number(enRaw);
+      if (startMin != null && !isQuarterMin(startMin)) { showToast('시작 시간은 15분 단위로 선택해 주세요'); return; }
+      if (endMin != null && !isQuarterMin(endMin)) { showToast('종료 시간은 15분 단위로 선택해 주세요'); return; }
+      if (startMin == null) endMin = null;
+      if (startMin != null && endMin != null && endMin <= startMin) { showToast('종료 시간은 시작 시간보다 뒤여야 해요'); return; }
+      const hour = startMin == null ? null : clamp(Math.floor(startMin / 60), 0, 24);
       const photoId = String(fd.get('photoId') || '') || null;
+      const wantLink = startMin != null && endMin != null && endMin > startMin && fd.get('linkBlock') === 'on';
+      const blockCategoryId = String(fd.get('blockCategoryId') || '');
+      const ts = nowTs();
       if (id) {
         const item = state.entries.find(x => x.id === id);
-        if (item) Object.assign(item, { title, memo, hour, photoId, updatedAt: nowTs() });
+        if (item) {
+          Object.assign(item, { title, memo, hour, startMin, endMin, photoId, updatedAt: ts });
+          syncEntryBlockLink(item, wantLink, blockCategoryId, ts);
+        }
       } else {
-        state.entries.push({ id: uid('ent'), date, hour, title, memo, done: false, photoId, createdAt: nowTs(), updatedAt: nowTs() });
+        const item = { id: uid('ent'), date, hour, startMin, endMin, linkedBlockId: null, title, memo, done: false, photoId, createdAt: ts, updatedAt: ts };
+        state.entries.push(item);
+        syncEntryBlockLink(item, wantLink, blockCategoryId, ts);
       }
-      mutate(); closeModal(); showToast(id ? '기록을 수정했어요' : '기록을 추가했어요');
+      mutate(); closeModal(); showToast(id ? '기록을 수정했어요' : (wantLink ? '기록과 실행 타임블록을 함께 저장했어요' : '기록을 추가했어요'));
     } else if (kind === 'block') {
       const id = form.dataset.id; const date = form.dataset.date;
       const title = String(fd.get('title') || '').trim();
@@ -2358,6 +2532,22 @@
       updateTemplatePickerCount();
       return;
     }
+    if (ch === 'entry-start') {
+      const form = el.closest('form[data-form="entry"]');
+      if (form) { refreshEntryEndOptions(form, null); syncEntryTimeUI(form); }
+      return;
+    }
+    if (ch === 'entry-end') {
+      const form = el.closest('form[data-form="entry"]');
+      if (form) syncEntryTimeUI(form);
+      return;
+    }
+    if (ch === 'entry-link-toggle') {
+      const form = el.closest('form[data-form="entry"]');
+      if (form) { form.dataset.linkTouched = '1'; syncEntryTimeUI(form); }
+      return;
+    }
+    if (ch === 'entry-link-cat') return;
     if (ch === 'entry-photo') { handleEntryPhoto(el.files && el.files[0]); el.value = ''; return; }
     if (ch === 'goal-slider') {
       const g = state.goals.find(x => x.id === el.dataset.id); if (!g) return;

@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.3.0 — service worker (앱 셸 최신 유지 · 오프라인 캐시)
+   yesno planner v2.4.0 — service worker (앱 셸 최신 유지 · 오프라인 캐시)
    - 같은 출처의 앱 셸만 캐시 (폰트 CDN · Supabase 요청은 건드리지 않음)
    - 앱 셸 핵심 파일(index.html · app.js · styles.css · sync.js · manifest.json · ./):
        Network-First — cache: 'no-cache'로 HTTP 캐시를 건너뛰고 네트워크에서 최신본을 받아
@@ -8,7 +8,7 @@
    - install: skipWaiting · activate: 이전 time-planner-shell-* 캐시 삭제 + clients.claim
    - 업그레이드 시 열린 창에 SW_UPDATED 알림 → 새 앱은 스스로 1회 새로고침, 구버전 앱은 새 캐시로 다시 열기
    ══════════════════════════════════════════════════════════════ */
-const CACHE_NAME = 'time-planner-shell-v2.3.0';
+const CACHE_NAME = 'time-planner-shell-v2.4.0';
 const CACHE_PREFIX = 'time-planner-shell-';
 const SHELL = [
   './',

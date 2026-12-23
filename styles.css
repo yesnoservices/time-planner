@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.3.0 — styles.css
+   yesno planner v2.4.0 — styles.css
    블랙 앤 화이트(Black & White) yesno planner 디자인 시스템
    ══════════════════════════════════════════════════════════════ */
 
@@ -418,6 +418,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
 .entry-row .rcheck { width: 21px; height: 21px; margin-top: 1px; }
 .entry-row .rcheck .ico { width: 12px; height: 12px; }
 .entry-main { flex: 1; display: flex; flex-direction: column; gap: 1px; text-align: left; min-width: 0; }
+.entry-time { font-size: 10.5px; font-weight: 800; line-height: 1.35; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .entry-title { font-size: 13.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .entry-row.done .entry-title { color: var(--muted); text-decoration: line-through; }
 .entry-memo { font-size: 17px; line-height: 1.15; color: var(--muted); overflow-wrap: anywhere; }
@@ -742,6 +743,15 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
 .kind-seg input { position: absolute; opacity: 0; pointer-events: none; }
 .kind-seg span { display: flex; align-items: center; justify-content: center; height: 38px; border-radius: 10px; border: 1px solid var(--line-2); font-size: 13px; font-weight: 700; color: var(--muted); }
 .kind-seg input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.entry-time-row { align-items: start; }
+.duration-badge { display: flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-2); font-size: 12.5px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.duration-badge.empty { color: var(--faint); font-weight: 600; }
+.entry-link-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.entry-link-box[hidden] { display: none; }
+.entry-link-toggle { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 800; color: var(--ink); cursor: pointer; }
+.entry-link-toggle input { width: 18px; height: 18px; flex: none; accent-color: var(--ink); }
+.entry-link-cat { max-width: 260px; }
+.entry-link-note { font-size: 11px; font-weight: 500; line-height: 1.45; color: var(--muted); }
 .photo-box { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .photo-preview { width: 84px; height: 60px; object-fit: cover; border-radius: 9px; border: 1px solid var(--line); }
 .photo-preview[hidden] { display: none; }
