@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.2.1 — app.js
+   yesno planner v2.3.0 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
-   (상태 · 계산 · 렌더링 · 이벤트)
+   (상태 · 계산 · 렌더링 · 이벤트 · 사진 크게 보기 라이트박스)
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -9,7 +9,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.2.1';
+  const APP_VERSION = '2.3.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -529,6 +529,133 @@
     if (root) root.innerHTML = '';
     document.body.classList.remove('modal-open');
   }
+
+  // ───────────────────────── photo lightbox (사진 크게 보기) ─────────────────────────
+  // 같은 날짜의 사진들을 모아 이전/다음으로 넘겨 본다. 사진이 1장이면 이동 버튼은 숨긴다.
+  let lightbox = null; // { items: [{ id, dataUrl, date, title, memo }], index, returnFocus }
+  function photoGalleryItems(photoId, date) {
+    const seen = new Set();
+    const items = [];
+    const pushEntry = e => {
+      if (!e || !e.photoId || seen.has(e.photoId)) return;
+      const p = state.photos[e.photoId];
+      if (!p) return;
+      seen.add(e.photoId);
+      items.push({ id: e.photoId, dataUrl: p.dataUrl, date: e.date, title: e.title || '', memo: e.memo || '' });
+    };
+    const sorted = state.entries.slice().sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      (a.hour == null ? 99 : a.hour) - (b.hour == null ? 99 : b.hour) ||
+      (a.createdAt || 0) - (b.createdAt || 0));
+    if (date) sorted.filter(e => e.date === date).forEach(pushEntry);
+    else sorted.forEach(pushEntry);
+    // 아직 저장되지 않은 새 사진(모달 미리보기)도 목록에 포함
+    if (photoId && !seen.has(photoId) && state.photos[photoId]) {
+      items.push({ id: photoId, dataUrl: state.photos[photoId].dataUrl, date: date || '', title: '', memo: '' });
+    }
+    return items;
+  }
+  function renderLightbox() {
+    const root = $('#lightbox-root');
+    if (!root) return;
+    if (!lightbox) { root.innerHTML = ''; return; }
+    const item = lightbox.items[lightbox.index];
+    const n = lightbox.items.length;
+    const multi = n > 1;
+    const dateTxt = item.date ? fmtKoLong(item.date) : '사진';
+    root.innerHTML = `<div class="lightbox" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+      <div class="lb-backdrop" data-action="lightbox-close"></div>
+      <div class="lb-wrap">
+        <div class="lb-top">
+          ${multi ? `<span class="lb-count">${lightbox.index + 1} / ${n}</span>` : '<span class="lb-count" hidden></span>'}
+          <button type="button" class="lb-close" data-action="lightbox-close" aria-label="사진 크게 보기 닫기">×</button>
+        </div>
+        <div class="lb-stage">
+          <button type="button" class="lb-nav lb-prev" data-action="lightbox-prev" aria-label="이전 사진" ${multi ? '' : 'hidden'}>‹</button>
+          <img class="lb-img" src="${item.dataUrl}" alt="${esc(item.title || '기록')} 사진">
+          <button type="button" class="lb-nav lb-next" data-action="lightbox-next" aria-label="다음 사진" ${multi ? '' : 'hidden'}>›</button>
+        </div>
+        <div class="lb-caption">
+          <span class="lb-date">${esc(dateTxt)}</span>
+          <strong class="lb-title">${esc(item.title || '기록 사진')}</strong>
+          ${item.memo ? `<p class="lb-memo hand">${esc(item.memo)}</p>` : ''}
+        </div>
+      </div>
+    </div>`;
+    const img = root.querySelector('.lb-img');
+    if (img) {
+      img.addEventListener('load', fitLightboxImage);
+      if (img.complete && img.naturalWidth) fitLightboxImage();
+    }
+  }
+  // 사진 원본 비율을 지키면서 무대(stage) 안에 꽉 차게 맞춘다 (작은 사진도 크게 보기)
+  function fitLightboxImage() {
+    const stage = $('#lightbox-root .lb-stage');
+    const img = $('#lightbox-root .lb-img');
+    if (!stage || !img || !img.naturalWidth || !img.naturalHeight) return;
+    const cs = getComputedStyle(stage);
+    const availW = Math.max(40, stage.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
+    const availH = Math.max(40, stage.clientHeight - parseFloat(cs.paddingTop || 0) - parseFloat(cs.paddingBottom || 0));
+    const scale = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
+    img.style.width = Math.max(1, Math.round(img.naturalWidth * scale)) + 'px';
+    img.style.height = Math.max(1, Math.round(img.naturalHeight * scale)) + 'px';
+  }
+  function openLightbox(photoId, opts) {
+    opts = opts || {};
+    if (!photoId || !state.photos[photoId]) return;
+    const date = opts.date || '';
+    const items = photoGalleryItems(photoId, date);
+    const idx = items.findIndex(x => x.id === photoId);
+    if (idx < 0) return;
+    if (opts.title != null) items[idx].title = String(opts.title);
+    if (opts.memo != null) items[idx].memo = String(opts.memo);
+    lightbox = { items, index: idx, returnFocus: document.activeElement };
+    renderLightbox();
+    document.body.classList.add('lightbox-open');
+    const closeBtn = $('#lightbox-root .lb-close');
+    if (closeBtn) setTimeout(() => { try { closeBtn.focus({ preventScroll: true }); } catch (e) { /* noop */ } }, 20);
+  }
+  function closeLightbox() {
+    if (!lightbox) return;
+    const rf = lightbox.returnFocus;
+    lightbox = null;
+    const root = $('#lightbox-root');
+    if (root) root.innerHTML = '';
+    document.body.classList.remove('lightbox-open');
+    if (rf && typeof rf.focus === 'function') { try { rf.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+  }
+  function lightboxStep(delta) {
+    if (!lightbox || lightbox.items.length < 2) return;
+    const n = lightbox.items.length;
+    lightbox.index = (lightbox.index + delta + n) % n;
+    renderLightbox();
+    const closeBtn = $('#lightbox-root .lb-close');
+    if (closeBtn) { try { closeBtn.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+  }
+  // 캘린더 셀·기록 행·모달 미리보기의 사진 썸네일 클릭을 캡처 단계에서 먼저 가로채
+  // 셀 이동(일간 보기)·수정 모달 열기와 겹치지 않고 사진 크게 보기만 연다.
+  function handlePhotoOpenClick(e) {
+    const t = e.target;
+    if (!t || typeof t.closest !== 'function') return;
+    const el = t.closest('[data-photo-open]');
+    if (!el) return;
+    const pid = el.dataset.photoOpen;
+    if (!pid) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const opts = { date: el.dataset.photoDate || '' };
+    if (el.hasAttribute('data-photo-preview')) {
+      const form = el.closest('form[data-form="entry"]');
+      if (form) {
+        const ti = form.querySelector('[name="title"]');
+        const me = form.querySelector('[name="memo"]');
+        opts.date = form.dataset.date || opts.date;
+        if (ti) opts.title = ti.value;
+        if (me) opts.memo = me.value;
+      }
+    }
+    openLightbox(pid, opts);
+  }
   function confirmModal(opts) {
     openModal(`<div class="modal-head"><h3>${esc(opts.title)}</h3><button type="button" class="icon-btn sm" data-action="modal-close" aria-label="닫기">${I.x}</button></div>
       <p class="modal-body-text">${opts.body || ''}</p>
@@ -549,7 +676,7 @@
 
   function mcellPhoto(es) {
     const hit = es.find(e => e.photoId && state.photos[e.photoId]);
-    return hit ? state.photos[hit.photoId].dataUrl : null;
+    return hit ? { id: hit.photoId, dataUrl: state.photos[hit.photoId].dataUrl, entry: hit } : null;
   }
 
   function monthHtml() {
@@ -574,7 +701,7 @@
       const more = es.length > 3 ? `<span class="mcell-more">+${es.length - 3}개</span>` : '';
       return `<button type="button" class="mcell ${inMonth ? '' : 'out'} ${ds === today ? 'today' : ''} ${ds === ui.date ? 'sel' : ''} ${photo ? 'has-photo' : ''}" data-action="open-day" data-date="${ds}" aria-label="${d.getMonth() + 1}월 ${d.getDate()}일${es.length || bs.length ? ` · 기록 ${es.length + bs.length}개` : ''}">
         <span class="mcell-top"><span class="mnum">${d.getDate()}</span><span class="mcell-dots">${dots}</span></span>
-        ${photo ? `<img class="mcell-photo" src="${photo}" alt="" loading="lazy">` : ''}
+        ${photo ? `<img class="mcell-photo photo-thumb" src="${photo.dataUrl}" alt="${esc(photo.entry.title || '기록')} 사진" loading="lazy" data-photo-open="${photo.id}" data-photo-date="${ds}" title="사진 크게 보기">` : ''}
         <span class="mcell-lines">${lines}</span>${more}
       </button>`;
     }).join('');
@@ -612,7 +739,7 @@
         const more = es.length > 2 ? `<span class="ymore">+${es.length - 2}</span>` : '';
         cells += `<button type="button" class="yday ${has ? 'has' : ''} ${photo ? 'with-photo' : ''} ${ds === today ? 'today' : ''}" data-action="open-day" data-date="${ds}" aria-label="${m + 1}월 ${d}일${has ? ` · 기록 ${es.length + bs.length}개` : ''}">
           <span class="ynum">${d}</span>
-          ${photo ? `<img class="ydot-img yday-photo" src="${photo}" alt="" loading="lazy">` : ''}
+          ${photo ? `<img class="ydot-img yday-photo photo-thumb" src="${photo.dataUrl}" alt="${esc(photo.entry.title || '기록')} 사진" loading="lazy" data-photo-open="${photo.id}" data-photo-date="${ds}" title="사진 크게 보기">` : ''}
           <span class="yday-lines">${lines}${memo}</span>
           ${(!photo && !lines && bs.length) ? '<span class="ydot"></span>' : ''}${more}
         </button>`;
@@ -643,7 +770,7 @@
         <button type="button" class="wentry-main" data-action="open-entry" data-id="${e.id}">
           <span class="wentry-title">${time}${esc(e.title || '메모')}</span>
           ${e.memo ? `<span class="wentry-memo hand">${esc(e.memo)}</span>` : ''}
-          ${photo ? `<img class="wentry-photo" src="${photo}" alt="">` : ''}
+          ${photo ? `<img class="wentry-photo photo-thumb" src="${photo}" alt="${esc(e.title || '기록')} 사진" data-photo-open="${e.photoId}" data-photo-date="${e.date}" title="사진 크게 보기">` : ''}
         </button></div>`;
     }
     return `<div class="${cls} ${e.done ? 'done' : ''}">
@@ -651,7 +778,7 @@
       <button type="button" class="entry-main" data-action="open-entry" data-id="${e.id}">
         <span class="entry-title">${esc(e.title || '메모')}</span>
         ${e.memo ? `<span class="entry-memo hand">${esc(e.memo)}</span>` : ''}
-        ${photo ? `<img class="entry-photo" src="${photo}" alt="">` : ''}
+        ${photo ? `<img class="entry-photo photo-thumb" src="${photo}" alt="${esc(e.title || '기록')} 사진" data-photo-open="${e.photoId}" data-photo-date="${e.date}" title="사진 크게 보기">` : ''}
       </button>
       <button type="button" class="icon-btn sm" data-action="open-entry" data-id="${e.id}" aria-label="${esc(e.title)} 수정">${I.edit}</button>
     </div>`;
@@ -1325,7 +1452,7 @@
           <label class="field"><span>시간대</span><select name="hour">${hourOptions(hour)}</select></label>
           <div class="field"><span>사진 (로컬 이미지 · 썸네일)</span>
             <div class="photo-box">
-              <img class="photo-preview" data-photo-preview src="${photoOk ? state.photos[photoId].dataUrl : ''}" ${photoOk ? '' : 'hidden'} alt="첨부 사진 미리보기">
+              <img class="photo-preview${photoOk ? ' photo-thumb' : ''}" data-photo-preview src="${photoOk ? state.photos[photoId].dataUrl : ''}" ${photoOk ? '' : 'hidden'} alt="첨부 사진 미리보기" ${photoOk ? `data-photo-open="${photoId}" data-photo-date="${esc(date)}" title="사진 크게 보기"` : ''}>
               <div class="photo-actions">
                 <input type="file" accept="image/*" id="entry-photo-input" data-change="entry-photo" hidden>
                 <input type="hidden" name="photoId" value="${photoOk ? photoId : ''}">
@@ -1699,7 +1826,13 @@
       const ts = nowTs(); const id = uid('ph');
       state.photos[id] = { id, dataUrl, createdAt: ts, updatedAt: ts };
       const pid = $('#modal-root input[name="photoId"]'); if (pid) pid.value = id;
-      const prev = $('#modal-root [data-photo-preview]'); if (prev) { prev.src = dataUrl; prev.hidden = false; }
+      const prev = $('#modal-root [data-photo-preview]'); if (prev) {
+        prev.src = dataUrl; prev.hidden = false; prev.classList.add('photo-thumb');
+        prev.dataset.photoOpen = id;
+        const form = prev.closest('form[data-form="entry"]');
+        prev.dataset.photoDate = (form && form.dataset.date) || '';
+        prev.title = '사진 크게 보기';
+      }
       const rm = $('#modal-root [data-action="remove-photo"]'); if (rm) rm.hidden = false;
       mutate();
       showToast('사진을 첨부했어요 — 저장을 누르면 기록에 붙어요');
@@ -2103,9 +2236,12 @@
       case 'pick-photo': { const inp = $('#entry-photo-input'); if (inp) inp.click(); break; }
       case 'remove-photo': {
         const pid = $('#modal-root input[name="photoId"]'); if (pid) pid.value = '';
-        const prev = $('#modal-root [data-photo-preview]'); if (prev) { prev.hidden = true; prev.removeAttribute('src'); }
+        const prev = $('#modal-root [data-photo-preview]'); if (prev) { prev.hidden = true; prev.removeAttribute('src'); delete prev.dataset.photoOpen; prev.classList.remove('photo-thumb'); prev.removeAttribute('title'); }
         actEl.hidden = true; break;
       }
+      case 'lightbox-close': closeLightbox(); break;
+      case 'lightbox-prev': lightboxStep(-1); break;
+      case 'lightbox-next': lightboxStep(1); break;
       case 'modal-close': closeModal(); break;
       case 'modal-backdrop': if (e.target === actEl) closeModal(); break;
       case 'modal-confirm': { const cb = modalConfirmCb; closeModal(); if (cb) cb(); break; }
@@ -2263,6 +2399,14 @@
     }
   }
   function handleKeydown(e) {
+    if (lightbox) {
+      if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); return; }
+      const tag = e.target && e.target.tagName;
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (!typing && e.key === 'ArrowLeft') { e.preventDefault(); lightboxStep(-1); return; }
+      if (!typing && e.key === 'ArrowRight') { e.preventDefault(); lightboxStep(1); return; }
+      return;
+    }
     if (e.key === 'Escape') {
       if ($('#modal-root').innerHTML) { closeModal(); return; }
       if (ui.msEdit) { ui.msEdit = null; render(); return; }
@@ -2358,6 +2502,7 @@
     render();
     registerSW();
 
+    document.addEventListener('click', handlePhotoOpenClick, true);
     document.addEventListener('click', handleClick);
     document.addEventListener('submit', handleSubmit);
     document.addEventListener('change', handleChange);
@@ -2372,6 +2517,7 @@
 
     let lastPx = getDayHourPx() + '/' + getTbHourPx(); let rTimer = null;
     window.addEventListener('resize', () => {
+      if (lightbox) fitLightboxImage();
       clearTimeout(rTimer);
       rTimer = setTimeout(() => {
         const sig = getDayHourPx() + '/' + getTbHourPx();
