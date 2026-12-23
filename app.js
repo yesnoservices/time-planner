@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.2.0 — app.js
+   yesno planner v2.2.1 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
    (상태 · 계산 · 렌더링 · 이벤트)
    ══════════════════════════════════════════════════════════════ */
@@ -9,7 +9,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.2.0';
+  const APP_VERSION = '2.2.1';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -1285,6 +1285,10 @@
             <div><strong>Mac Safari</strong>파일 → ‘Dock에 추가’</div>
           </div>
           <p class="about-line">yesno planner v${APP_VERSION} · 블랙 앤 화이트 시간 기록 다이어리 · 오프라인에서도 기록되고, 클라우드를 연결하면 기기끼리 자동으로 동기화돼요.</p>
+          <div class="update-row">
+            <button type="button" class="btn ghost sm" data-action="check-update">${I.refresh} 업데이트 확인 (새로고침)</button>
+            <span class="update-note">새 버전이 있으면 캐시를 비우고 새로 불러와요.</span>
+          </div>
         </section>
       </div>`;
   }
@@ -2092,6 +2096,7 @@
       case 'toggle-key': toggleKeyVisibility(actEl); break;
       case 'copy-sql': copySql(); break;
       case 'install-app': doInstall(); break;
+      case 'check-update': checkForUpdate(); break;
       case 'delete-entry': deleteEntryWithUndo(ds.id); break;
       case 'delete-block': deleteBlockWithUndo(ds.id); break;
       case 'delete-action': askDeleteAction(ds.id); break;
@@ -2271,11 +2276,70 @@
   // ───────────────────────── service worker / install ─────────────────────────
   let deferredPrompt = null;
   let swReg = null;
+  let swHadController = false; // 앱 시작 시점에 이미 SW가 페이지를 제어하고 있었는지 (첫 등록 제외용)
+  let swReloading = false;     // controllerchange 자동 새로고침 1회 제한(무한 리로드 방지)
+  let swLastUpdate = 0;
+
+  function reloadOnce() {
+    if (swReloading) return;
+    swReloading = true;
+    try { location.reload(); } catch (e) { /* noop */ }
+  }
+
+  function requestSWUpdate(reg) {
+    const r = reg || swReg || (navigator.serviceWorker && navigator.serviceWorker.registration);
+    if (!r || typeof r.update !== 'function') return;
+    try { Promise.resolve(r.update()).catch(() => {}); } catch (e) { /* noop */ }
+  }
+
+  // 설정 화면의 '업데이트 확인 (새로고침)' — standalone PWA에서도 탭 한 번으로 최신 버전 불러오기
+  function checkForUpdate() {
+    showToast('업데이트 확인 중…', { duration: 1400 });
+    let chain = Promise.resolve();
+    try {
+      if ('caches' in window) {
+        chain = caches.keys()
+          .then(keys => Promise.all(keys.filter(k => k.indexOf('time-planner-shell-') === 0).map(k => caches.delete(k))))
+          .catch(() => {});
+      }
+    } catch (e) { /* noop */ }
+    chain.then(() => {
+      const sw = navigator.serviceWorker;
+      if (!sw || !swReg) return null;
+      if (swReg.waiting) { try { swReg.waiting.postMessage('SKIP_WAITING'); } catch (e) { /* noop */ } }
+      try { return Promise.resolve(swReg.update()).catch(() => {}); } catch (e) { return null; }
+    }).then(() => {
+      // 새 워커가 활성화되면 controllerchange가 새로고침하지만, 아니면 여기서 한 번 새로고침
+      setTimeout(() => reloadOnce(), 280);
+    }).catch(() => { setTimeout(() => reloadOnce(), 0); });
+  }
+
   function registerSW() {
     if (!('serviceWorker' in navigator)) return;
     if (!/^https?:/.test(location.protocol) || !(location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.protocol === 'https:')) return;
+    const sw = navigator.serviceWorker;
+    swHadController = !!sw.controller;
+    // 기존 컨트롤러가 새 서비스 워커로 교체될 때(첫 등록 제외) 한 번만 자동 새로고침
+    let swInitSeen = swHadController;
+    sw.addEventListener('controllerchange', () => {
+      if (!swInitSeen) { swInitSeen = true; return; }
+      reloadOnce();
+    });
+    // 홈 화면 PWA로 돌아올 때(visibilitychange)도 업데이트를 가볍게 확인 (30초 스로틀)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - swLastUpdate < 30000) return;
+      swLastUpdate = now;
+      requestSWUpdate();
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').then(reg => { swReg = reg; }).catch(() => {});
+      sw.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+        swReg = reg;
+        swLastUpdate = Date.now();
+        requestSWUpdate(reg); // 등록 직후 최신 sw.js 확인
+        if (reg.waiting) { try { reg.waiting.postMessage('SKIP_WAITING'); } catch (e) { /* noop */ } }
+      }).catch(() => {});
     });
   }
 
