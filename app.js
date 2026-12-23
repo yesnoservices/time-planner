@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.1.1 — app.js
+   yesno planner v2.2.0 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
    (상태 · 계산 · 렌더링 · 이벤트)
    ══════════════════════════════════════════════════════════════ */
@@ -9,7 +9,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.1.1';
+  const APP_VERSION = '2.2.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -67,7 +67,8 @@
     refresh: `<svg class="ico" viewBox="0 0 24 24" ${S}><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/></svg>`,
     eye: `<svg class="ico" viewBox="0 0 24 24" ${S}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>`,
     photo: `<svg class="ico" viewBox="0 0 24 24" ${S}><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.6"/><path d="M5 17l4.5-4 3.5 3 2.5-2.2L20 17"/></svg>`,
-    target: `<svg class="ico" viewBox="0 0 24 24" ${S}><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/></svg>`
+    target: `<svg class="ico" viewBox="0 0 24 24" ${S}><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/></svg>`,
+    star: `<svg class="ico" viewBox="0 0 24 24" ${S}><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.5l-5 2.7.9-5.6-4-3.9 5.6-.8z"/></svg>`
   };
 
   // ───────────────────────── utilities ─────────────────────────
@@ -172,7 +173,7 @@
     ];
   }
   function emptyTombstones() {
-    return { categories: {}, entries: {}, blocks: {}, actions: {}, goals: {}, actionLogs: {}, photos: {} };
+    return { categories: {}, entries: {}, blocks: {}, actions: {}, goals: {}, actionLogs: {}, photos: {}, blockTemplates: {} };
   }
   function freshState() {
     const ts = nowTs();
@@ -183,6 +184,7 @@
       categories: defaultCategories(ts),
       entries: [],
       blocks: [],
+      blockTemplates: [],
       actions: defaultActions(ts),
       goals: [],
       actionLogs: {},
@@ -202,7 +204,7 @@
     if (!['light', 'dark', 'system'].includes(s.settings.theme)) s.settings.theme = 'light';
     if (!FONTS[s.settings.font]) s.settings.font = 'pretendard';
     s.settingsUpdatedAt = Number(s.settingsUpdatedAt) || Date.now();
-    ['categories', 'entries', 'blocks', 'actions', 'goals'].forEach(k => { if (!Array.isArray(s[k])) s[k] = base[k]; });
+    ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(k => { if (!Array.isArray(s[k])) s[k] = base[k]; });
     if (!s.categories.length) s.categories = base.categories;
     s.categories = s.categories.filter(c => c && c.id).map(c => ({
       id: String(c.id), name: String(c.name || '이름 없음'), area: AREAS.some(a => a.id === c.area) ? c.area : 'work',
@@ -217,6 +219,11 @@
       id: String(b.id), date: String(b.date), kind: b.kind === 'plan' ? 'plan' : 'actual', title: String(b.title || ''),
       start: /^\d{1,2}:\d{2}$/.test(b.start || '') ? b.start : '09:00', end: /^\d{1,2}:\d{2}$/.test(b.end || '') ? b.end : '10:00',
       categoryId: b.categoryId ? String(b.categoryId) : '', createdAt: b.createdAt || 0, updatedAt: b.updatedAt || 0
+    }));
+    s.blockTemplates = (Array.isArray(s.blockTemplates) ? s.blockTemplates : []).filter(t => t && t.id && String(t.title || '').trim()).map(t => ({
+      id: String(t.id), title: String(t.title || '').trim(), kind: t.kind === 'plan' ? 'plan' : 'actual',
+      start: /^\d{1,2}:\d{2}$/.test(t.start || '') ? t.start : '09:00', end: /^\d{1,2}:\d{2}$/.test(t.end || '') ? t.end : '10:00',
+      categoryId: t.categoryId ? String(t.categoryId) : '', createdAt: t.createdAt || 0, updatedAt: t.updatedAt || 0
     }));
     s.actions = s.actions.filter(a => a && a.id).map(a => ({
       id: String(a.id), name: String(a.name || '행동'),
@@ -358,12 +365,12 @@
   function contentSig(s) {
     return stableStr({
       settings: s.settings, su: s.settingsUpdatedAt || 0,
-      categories: s.categories, entries: s.entries, blocks: s.blocks, actions: s.actions, goals: s.goals,
+      categories: s.categories, entries: s.entries, blocks: s.blocks, blockTemplates: s.blockTemplates, actions: s.actions, goals: s.goals,
       actionLogs: s.actionLogs, photos: s.photos, tombstones: s.tombstones
     });
   }
 
-  const TOMB_COLS = ['categories', 'entries', 'blocks', 'actions', 'goals', 'actionLogs', 'photos'];
+  const TOMB_COLS = ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals', 'actionLogs', 'photos'];
   const TOMB_TTL = 90 * 86400000;
   function mergeTomb(a, b) {
     const t = {}; const cutoff = Date.now() - TOMB_TTL;
@@ -408,7 +415,7 @@
   function mergeStates(local, remote) {
     if (!remote) return clone(local);
     const out = clone(local);
-    ['categories', 'entries', 'blocks', 'actions', 'goals'].forEach(col => { out[col] = mergeListCol(local, remote, col); });
+    ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(col => { out[col] = mergeListCol(local, remote, col); });
     ['actionLogs', 'photos'].forEach(col => { out[col] = mergeMapCol(local, remote, col); });
     out.tombstones = {};
     TOMB_COLS.forEach(col => { out.tombstones[col] = mergeTomb(local.tombstones && local.tombstones[col], remote.tombstones && remote.tombstones[col]); });
@@ -755,7 +762,7 @@
     }
     const untimed = es.filter(e => e.hour == null || e.hour < 6);
     const untimedHtml = `<div class="hour-row untimed"><span class="hour-label">메모</span><div class="hour-items">${untimed.map(e => entryRowHtml(e)).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="" aria-label="시간 미지정 항목 추가">＋</button></div></div>`;
-    return pageHead('CALENDAR · DAY', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('day-prev', 'day-today', 'day-next'))
+    return pageHead('CALENDAR · DAY', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('day-prev', 'day-today', 'day-next', null, `<button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>`))
       + `<div class="month-legend"><span>할 일·기록 <b>${es.length}개</b></span><span>실행 <b>${formatDuration(actMin)}</b></span><span>계획 <b>${formatDuration(planMin)}</b></span>${ds === today ? '<span>오늘</span>' : ''}</div>`
       + `<div class="day-grid">
           <div class="card day-list">
@@ -934,7 +941,7 @@
     const bs = blocksOn(ds);
     const hourPx = getTbHourPx();
     const plan = bs.filter(b => b.kind === 'plan'), actual = bs.filter(b => b.kind === 'actual');
-    return pageHead('TIMEBOX · PLAN vs ACTUAL', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('tb-prev', 'tb-today', 'tb-next'))
+    return pageHead('TIMEBOX · PLAN vs ACTUAL', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('tb-prev', 'tb-today', 'tb-next', null, `<button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>`))
       + `<div class="month-legend"><span>계획 <b>${formatDuration(plan.reduce((t, b) => t + durationMin(b.start, b.end), 0))}</b></span><span>실행 <b>${formatDuration(actual.reduce((t, b) => t + durationMin(b.start, b.end), 0))}</b></span><span>블록을 끌어 옮기고, 아래 손잡이로 길이를 조절해요</span></div>`
       + `<div class="tb-grid">${timeboxColHtml(ds, 'plan', plan, hourPx)}${timeboxColHtml(ds, 'actual', actual, hourPx)}</div>`;
   }
@@ -1195,7 +1202,7 @@
         <button type="button" class="icon-btn sm" data-action="delete-category" data-id="${c.id}" aria-label="${esc(c.name)} 삭제">${I.trash}</button>
       </div>`).join('');
     const newShade = state.categories.length % 8;
-    const counts = `할 일·기록 ${state.entries.length}개 · 타임블록 ${state.blocks.length}개 · 행동 ${state.actions.length}개 · 목표 ${state.goals.length}개 · 사진 ${Object.keys(state.photos).length}장 · 카테고리 ${state.categories.length}개`;
+    const counts = `할 일·기록 ${state.entries.length}개 · 타임블록 ${state.blocks.length}개 · 템플릿 ${state.blockTemplates.length}개 · 행동 ${state.actions.length}개 · 목표 ${state.goals.length}개 · 사진 ${Object.keys(state.photos).length}장 · 카테고리 ${state.categories.length}개`;
 
     return pageHead('SETTINGS', `설정`, '')
       + `<div class="settings-wrap">
@@ -1217,6 +1224,12 @@
             <button type="submit" class="btn primary sm">${I.plus} 추가</button>
           </form>
           <p class="data-note">카테고리는 타임블록 색(흑백 톤)과 레포트의 도넛 차트에 쓰여요. 영역은 육각 레이더 밸런스 차트의 6개 축이 됩니다. 이름 · 영역은 바꾸는 즉시 저장돼요. 쓰던 블록이 있는 카테고리를 지우면 첫 번째 카테고리로 옮겨져요.</p>
+        </section>
+
+        <section class="card set-card tpl-manage-card">
+          <div class="card-head"><div><p class="eyebrow">TEMPLATES</p><h2>자주 쓰는 블록 템플릿</h2></div><span class="hand card-note">저장 ${state.blockTemplates.length}개</span></div>
+          <div data-tpl-manage>${templateManageRowsHtml()}</div>
+          <p class="data-note">타임블록 추가·수정 모달에서 <b>★ 자주 쓰는 블록으로 저장</b>을 누르면 여기에 모여요. 타임박스·일간 상단의 <b>템플릿 불러오기</b>에서 여러 개를 골라 보고 있는 날짜에 한 번에 추가할 수 있어요.</p>
         </section>
 
         <section class="card set-card">
@@ -1313,6 +1326,130 @@
       </form>`);
   }
 
+  // ───────────────────────── block templates (★ 자주 쓰는 블록) ─────────────────────────
+  let pickerDate = null;
+  let tplSelected = new Set();
+  function sortedBlockTemplates() {
+    return state.blockTemplates.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+  }
+  function blockTemplateMetaHtml(t) {
+    const c = catOf(t.categoryId);
+    return `<span class="tpl-meta"><i class="tpl-sh" style="background:var(--sh${clampShade(c.shade)})"></i>${t.kind === 'plan' ? '계획' : '실행'} · ${t.start}–${t.end} · ${esc(c.name)}</span>`;
+  }
+  function blockTplChipsHtml() {
+    const list = sortedBlockTemplates();
+    if (!list.length) return '<span class="tpl-chips-empty">저장된 템플릿이 없어요 — 아래 ★ 자주 쓰는 블록으로 저장을 누르면 여기에 칩으로 나타나요</span>';
+    return list.map(t => `<button type="button" class="tpl-chip" data-action="apply-block-template" data-id="${t.id}" title="${esc(t.title)} · ${t.kind === 'plan' ? '계획' : '실행'} ${t.start}–${t.end}"><span class="tpl-chip-kind">${t.kind === 'plan' ? '계획' : '실행'}</span><span class="tpl-chip-title">${esc(t.title)}</span><span class="tpl-chip-time">${t.start}–${t.end}</span></button>`).join('');
+  }
+  function setSelectValue(sel, val) {
+    if (!sel) return;
+    sel.value = val;
+    if (sel.value !== val && sel.options.length) sel.selectedIndex = 0;
+  }
+  function applyBlockTemplate(id) {
+    const t = state.blockTemplates.find(x => x.id === id); if (!t) return;
+    const form = $('#modal-root form[data-form="block"]'); if (!form) return;
+    const ti = form.querySelector('[name="title"]'); if (ti) ti.value = t.title;
+    const radio = form.querySelector(`input[name="kind"][value="${t.kind === 'plan' ? 'plan' : 'actual'}"]`); if (radio) radio.checked = true;
+    setSelectValue(form.querySelector('[name="start"]'), t.start);
+    setSelectValue(form.querySelector('[name="end"]'), t.end);
+    setSelectValue(form.querySelector('[name="categoryId"]'), t.categoryId);
+    $$('.tpl-chip', form).forEach(ch => ch.classList.toggle('active', ch.dataset.id === id));
+    showToast('템플릿을 불러왔어요 · 내용을 확인하고 추가해 주세요', { duration: 2600 });
+  }
+  function saveBlockTemplateFromModal() {
+    const form = $('#modal-root form[data-form="block"]'); if (!form) return;
+    const titleEl = form.querySelector('[name="title"]');
+    const title = String((titleEl && titleEl.value) || '').trim();
+    const kindEl = form.querySelector('input[name="kind"]:checked');
+    const kind = kindEl && kindEl.value === 'plan' ? 'plan' : 'actual';
+    const start = String((form.querySelector('[name="start"]') || {}).value || '09:00');
+    const end = String((form.querySelector('[name="end"]') || {}).value || '10:00');
+    const categoryId = String((form.querySelector('[name="categoryId"]') || {}).value || '');
+    if (!title) { showToast('블록 제목을 입력한 뒤 저장해 주세요'); if (titleEl) titleEl.focus(); return; }
+    if (toMin(end) <= toMin(start)) { showToast('종료 시간은 시작 시간보다 뒤여야 해요'); return; }
+    const dupe = state.blockTemplates.find(t => t.title === title && t.kind === kind && t.start === start && t.end === end && t.categoryId === categoryId);
+    if (dupe) { showToast('이미 같은 템플릿이 저장되어 있어요'); return; }
+    const ts = nowTs();
+    state.blockTemplates.push({ id: uid('tpl'), title, kind, start, end, categoryId, createdAt: ts, updatedAt: ts });
+    mutate();
+    const wrap = $('#modal-root [data-block-tpl-chips]'); if (wrap) wrap.innerHTML = blockTplChipsHtml();
+    showToast('★ 자주 쓰는 블록으로 저장했어요');
+  }
+  function deleteBlockTemplate(id) {
+    const idx = state.blockTemplates.findIndex(t => t.id === id); if (idx < 0) return;
+    const item = state.blockTemplates.splice(idx, 1)[0];
+    const prevTomb = state.tombstones.blockTemplates[id] || 0;
+    state.tombstones.blockTemplates[id] = nowTs();
+    tplSelected.delete(id);
+    mutate();
+    refreshTemplatePicker();
+    showToast('템플릿을 삭제했어요', { actionLabel: '실행취소', onAction: () => {
+      if (prevTomb) state.tombstones.blockTemplates[id] = prevTomb; else delete state.tombstones.blockTemplates[id];
+      item.updatedAt = nowTs(); state.blockTemplates.push(item); mutate(); refreshTemplatePicker(); showToast('되돌렸어요');
+    } });
+  }
+  function refreshTemplatePicker() {
+    const root = $('#modal-root .tpl-picker'); if (!root) return;
+    const list = $('#modal-root [data-tpl-list]'); if (list) list.innerHTML = templatePickerRowsHtml();
+    updateTemplatePickerCount();
+  }
+  function updateTemplatePickerCount() {
+    const el = $('#modal-root [data-tpl-count]');
+    if (el) el.textContent = tplSelected.size ? `${tplSelected.size}개 선택됨` : '템플릿을 선택해 주세요';
+    const btn = $('#modal-root [data-action="add-selected-templates"]');
+    if (btn) btn.disabled = tplSelected.size === 0;
+  }
+  function templatePickerRowsHtml() {
+    const list = sortedBlockTemplates();
+    if (!list.length) return `<div class="tpl-empty"><span class="hand">저장된 템플릿이 없어요</span><span>타임블록 추가·수정 모달에서 <b>★ 자주 쓰는 블록으로 저장</b>을 누르면 여기에 모여요.</span></div>`;
+    return list.map(t => {
+      const on = tplSelected.has(t.id);
+      return `<div class="tpl-row ${on ? 'on' : ''}" data-tpl-id="${t.id}">
+        <label class="tpl-check"><input type="checkbox" data-change="tpl-pick" data-id="${t.id}" ${on ? 'checked' : ''} aria-label="${esc(t.title)} 선택"><span class="tpl-box" aria-hidden="true"></span></label>
+        <div class="tpl-info"><span class="tpl-title">${esc(t.title)}</span>${blockTemplateMetaHtml(t)}</div>
+        <button type="button" class="icon-btn sm" data-action="delete-block-template" data-id="${t.id}" aria-label="${esc(t.title)} 템플릿 삭제">${I.trash}</button>
+      </div>`;
+    }).join('');
+  }
+  function templateManageRowsHtml() {
+    const list = sortedBlockTemplates();
+    if (!list.length) return '<p class="tpl-manage-empty">아직 저장된 템플릿이 없어요. 타임블록 추가·수정 모달에서 <b>★ 자주 쓰는 블록으로 저장</b>을 눌러 보세요.</p>';
+    return `<div class="tpl-manage-list">${list.map(t => `<div class="tpl-row" data-tpl-id="${t.id}">
+      <div class="tpl-info"><span class="tpl-title">${esc(t.title)}</span>${blockTemplateMetaHtml(t)}</div>
+      <button type="button" class="icon-btn sm" data-action="delete-block-template" data-id="${t.id}" aria-label="${esc(t.title)} 템플릿 삭제">${I.trash}</button>
+    </div>`).join('')}</div>`;
+  }
+  function openTemplatePicker(date) {
+    pickerDate = date || ui.date || todayStr();
+    tplSelected = new Set();
+    openModal(`<div class="tpl-picker">
+      <div class="modal-head"><h3>템플릿 불러오기</h3><button type="button" class="icon-btn sm" data-action="modal-close" aria-label="닫기">${I.x}</button></div>
+      <p class="page-sub" style="margin-top:-8px">${fmtKoLong(pickerDate)} · 저장된 타임블록을 골라 이 날짜에 한 번에 추가해요.</p>
+      <div class="tpl-pick-list" data-tpl-list>${templatePickerRowsHtml()}</div>
+      <div class="modal-actions">
+        <span class="tpl-pick-count" data-tpl-count>템플릿을 선택해 주세요</span>
+        <button type="button" class="btn ghost" data-action="modal-close">취소</button>
+        <button type="button" class="btn primary" data-action="add-selected-templates" disabled>선택한 블록 추가</button>
+      </div></div>`, { wide: true });
+  }
+  function addSelectedTemplates() {
+    if (!tplSelected.size) { showToast('추가할 템플릿을 선택해 주세요'); return; }
+    const date = pickerDate || ui.date || todayStr();
+    const picks = sortedBlockTemplates().filter(t => tplSelected.has(t.id));
+    if (!picks.length) { showToast('추가할 템플릿을 선택해 주세요'); return; }
+    const catIds = new Set(state.categories.map(c => c.id));
+    picks.forEach(t => {
+      const ts = nowTs();
+      state.blocks.push({ id: uid('blk'), date, kind: t.kind === 'plan' ? 'plan' : 'actual', title: t.title, start: t.start, end: t.end, categoryId: catIds.has(t.categoryId) ? t.categoryId : (state.categories[0] ? state.categories[0].id : ''), createdAt: ts, updatedAt: ts });
+    });
+    const n = picks.length;
+    tplSelected = new Set();
+    closeModal();
+    mutate();
+    showToast(`템플릿 ${n}개를 ${fmtMD(date)}에 추가했어요`);
+  }
+
   function openBlockModal(opts) {
     opts = opts || {};
     const b = opts.id ? state.blocks.find(x => x.id === opts.id) : null;
@@ -1325,6 +1462,9 @@
     openModal(`<div class="modal-head"><h3>${b ? '타임블록 수정' : '타임블록 추가'}</h3><button type="button" class="icon-btn sm" data-action="modal-close" aria-label="닫기">${I.x}</button></div>
       <form class="modal-form" data-form="block" data-id="${b ? b.id : ''}" data-date="${date}" autocomplete="off">
         <p class="page-sub" style="margin-top:-8px">${fmtKoLong(date)}</p>
+        <div class="field tpl-field"><span>자주 쓰는 블록 (누르면 채워져요)</span>
+          <div class="tpl-chips" data-block-tpl-chips>${blockTplChipsHtml()}</div>
+        </div>
         <label class="field"><span>제목</span><input type="text" name="title" value="${esc(b ? b.title : '')}" placeholder="예: 로고 시안 작업" maxlength="60" required></label>
         <div class="field"><span>구분 (계획 vs 실행)</span>
           <div class="kind-seg">
@@ -1337,6 +1477,7 @@
           <label class="field"><span>종료</span><select name="end">${timeOptions('end', end)}</select></label>
           <label class="field"><span>카테고리</span><select name="categoryId">${state.categories.map(c => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
         </div>
+        <div class="tpl-save-row"><button type="button" class="btn ghost sm" data-action="save-block-template">★ 자주 쓰는 블록으로 저장</button></div>
         <div class="modal-actions">
           ${b ? `<button type="button" class="btn danger sm spacer" data-action="delete-block" data-id="${b.id}">${I.trash} 삭제</button>` : ''}
           <button type="button" class="btn ghost" data-action="modal-close">취소</button>
@@ -1618,7 +1759,7 @@
         const check = normalizeState(raw);
         confirmModal({
           title: '가져온 데이터로 덮어쓸까요?',
-          body: `기록 <b>${check.entries.length}개</b> · 타임블록 ${check.blocks.length}개 · 행동 ${check.actions.length}개 · 목표 ${check.goals.length}개 · 사진 ${Object.keys(check.photos).length}장이 들어 있어요. 지금 데이터는 이 내용으로 바뀌어요.`,
+          body: `기록 <b>${check.entries.length}개</b> · 타임블록 ${check.blocks.length}개 · 템플릿 ${check.blockTemplates.length}개 · 행동 ${check.actions.length}개 · 목표 ${check.goals.length}개 · 사진 ${Object.keys(check.photos).length}장이 들어 있어요. 지금 데이터는 이 내용으로 바뀌어요.`,
           confirmLabel: '가져오기',
           onConfirm: () => applyImported(check)
         });
@@ -1630,7 +1771,7 @@
   function applyImported(imported) {
     const ts = nowTs();
     const oldTomb = emptyTombstones();
-    ['categories', 'entries', 'blocks', 'actions', 'goals'].forEach(k => {
+    ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(k => {
       const newIds = new Set((imported[k] || []).map(x => x.id));
       (state[k] || []).forEach(item => { if (!newIds.has(item.id)) oldTomb[k][item.id] = ts; });
       (imported[k] || []).forEach(item => { item.updatedAt = Math.max(item.updatedAt || 0, ts); if (!item.createdAt) item.createdAt = ts; });
@@ -1651,12 +1792,12 @@
     const cloudNote = window.TimePlannerSync && window.TimePlannerSync.isConfigured() ? ' 연결된 클라우드 데이터도 함께 비워져요.' : '';
     confirmModal({
       title: '모든 데이터를 초기화할까요?',
-      body: '기록 · 타임블록 · 행동 · 목표 · 카테고리와 사진이 처음 상태로 돌아가요. 이 작업은 되돌릴 수 없어요.' + cloudNote,
+      body: '기록 · 타임블록 · 템플릿 · 행동 · 목표 · 카테고리와 사진이 처음 상태로 돌아가요. 이 작업은 되돌릴 수 없어요.' + cloudNote,
       confirmLabel: '전부 초기화', danger: true,
       onConfirm: () => {
         const ts = nowTs();
         const oldTomb = emptyTombstones();
-        ['categories', 'entries', 'blocks', 'actions', 'goals'].forEach(k => { (state[k] || []).forEach(item => { oldTomb[k][item.id] = ts; }); });
+        ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(k => { (state[k] || []).forEach(item => { oldTomb[k][item.id] = ts; }); });
         ['actionLogs', 'photos'].forEach(k => { Object.keys(state[k] || {}).forEach(key => { if ((state[k][key].updatedAt || 0) < ts) oldTomb[k][key] = ts; }); });
         const fresh = freshState();
         ['categories', 'actions'].forEach(k => fresh[k].forEach(item => { item.updatedAt = ts; item.createdAt = ts; }));
@@ -1880,6 +2021,11 @@
       case 'add-entry': openEntryModal({ date: ds.date, hour: ds.hour === '' || ds.hour == null ? null : Number(ds.hour) }); break;
       case 'add-block': openBlockModal({ date: ds.date, kind: ds.kind || 'actual' }); break;
       case 'open-block': openBlockModal({ id: ds.id }); break;
+      case 'save-block-template': saveBlockTemplateFromModal(); break;
+      case 'apply-block-template': applyBlockTemplate(ds.id); break;
+      case 'open-template-picker': openTemplatePicker(ui.view === 'timebox' ? ui.tbDate : ui.date); break;
+      case 'delete-block-template': deleteBlockTemplate(ds.id); break;
+      case 'add-selected-templates': addSelectedTemplates(); break;
       case 'act-sub': ui.actSub = ds.sub; syncHash(); render(); scrollTop(); break;
       case 'toggle-action': toggleAction(todayStr(), ds.id); break;
       case 'toggle-sub': toggleSub(todayStr(), ds.id, ds.subId); break;
@@ -2028,6 +2174,13 @@
     if (!el || !el.dataset) return;
     const ch = el.dataset.change;
     if (!ch) return;
+    if (ch === 'tpl-pick') {
+      const id = el.dataset.id;
+      if (el.checked) tplSelected.add(id); else tplSelected.delete(id);
+      const row = el.closest('.tpl-row'); if (row) row.classList.toggle('on', el.checked);
+      updateTemplatePickerCount();
+      return;
+    }
     if (ch === 'entry-photo') { handleEntryPhoto(el.files && el.files[0]); el.value = ''; return; }
     if (ch === 'goal-slider') {
       const g = state.goals.find(x => x.id === el.dataset.id); if (!g) return;

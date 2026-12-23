@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.1.1 — styles.css
+   yesno planner v2.2.0 — styles.css
    블랙 앤 화이트(Black & White) yesno planner 디자인 시스템
    ══════════════════════════════════════════════════════════════ */
 
@@ -738,6 +738,49 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
 .modal-body-text { font-size: 13.5px; color: var(--ink-2); line-height: 1.6; margin-bottom: 16px; }
 .modal-body-text b { color: var(--ink); }
 
+/* ───────── block templates (★ 자주 쓰는 블록 · 템플릿 불러오기) ───────── */
+.tpl-field { gap: 6px; }
+.tpl-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tpl-chips-empty { font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.5; }
+.tpl-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; height: 30px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink);
+  font-size: 12px; font-weight: 700; transition: background .15s, color .15s, border-color .15s;
+}
+.tpl-chip:hover { background: var(--surface-3); }
+.tpl-chip.active { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.tpl-chip-kind { font-size: 10.5px; font-weight: 700; opacity: .62; flex: none; }
+.tpl-chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.tpl-chip-time { font-size: 10.5px; font-weight: 600; opacity: .68; font-variant-numeric: tabular-nums; flex: none; }
+.tpl-save-row { display: flex; justify-content: flex-start; }
+.tpl-save-row .btn { border-style: dashed; }
+.tpl-pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-height: min(52vh, 420px); overflow-y: auto; overflow-x: hidden; }
+.tpl-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.tpl-row.on { border-color: var(--ink); background: var(--surface-2); }
+.tpl-check { position: relative; flex: none; display: inline-flex; cursor: pointer; }
+.tpl-check input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+.tpl-box {
+  width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--ink); background: var(--surface);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 900; line-height: 1; color: var(--bg);
+}
+.tpl-check input:checked + .tpl-box { background: var(--ink); border-color: var(--ink); }
+.tpl-check input:checked + .tpl-box::after { content: '✓'; }
+.tpl-check input:focus-visible + .tpl-box { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 16%, transparent); }
+.tpl-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tpl-title { font-size: 13.5px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-meta { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tpl-sh { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.tpl-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 26px 12px;
+  color: var(--muted); font-size: 12.5px; line-height: 1.5; border: 1px dashed var(--line-2); border-radius: 14px;
+}
+.tpl-empty .hand { font-family: var(--font-hand); font-size: 22px; color: var(--ink); line-height: 1.1; }
+.tpl-empty b { color: var(--ink); }
+.tpl-pick-count { margin-right: auto; font-size: 12px; font-weight: 700; color: var(--muted); }
+.tpl-manage-list { display: flex; flex-direction: column; gap: 6px; }
+.tpl-manage-empty { font-size: 12.5px; font-weight: 500; color: var(--muted); line-height: 1.6; padding: 2px 0; }
+.tpl-manage-empty b, .data-note b { color: var(--ink); }
+
 /* ───────── toast ───────── */
 #toast-root { position: fixed; left: 0; right: 0; bottom: 84px; z-index: 120; display: flex; justify-content: center; pointer-events: none; padding: 0 16px; }
 .toast {
@@ -882,6 +925,11 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
   .donut-wrap, .donut { width: 168px; height: 168px; }
   .donut-center strong { font-size: 18px; }
   .goal-pct { font-size: 30px; min-width: 64px; }
+  .tpl-chip-title { max-width: 112px; }
+  .tpl-chip { height: 28px; padding: 0 9px; font-size: 11.5px; }
+  .tpl-row { padding: 8px 8px; gap: 8px; }
+  .tpl-pick-count { flex-basis: 100%; order: -1; }
+  .tpl-picker .modal-actions .btn { flex: 1; }
 }
 @media (max-width: 380px) {
   .mcell-lines { display: none; }
