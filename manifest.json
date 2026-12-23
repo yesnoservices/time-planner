@@ -1,7 +1,7 @@
 {
-  "name": "시간가치 플래너",
-  "short_name": "시간가치",
-  "description": "하루의 시간을 나의 기준 시급과 카테고리 배율로 환산해 기록하는 두들 플래너. 24시간 원형 차트, 캘린더, 할 일, 습관, 리포트, 클라우드 동기화.",
+  "name": "두들 플래너 — 블랙 앤 화이트 시간 기록 다이어리",
+  "short_name": "두들 플래너",
+  "description": "캘린더 · 행동 습관 · 타임박스 · 시간 레포트 · 목표 관리까지 담은 블랙 앤 화이트 두들 플래너 PWA.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -9,8 +9,8 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#F3EDE0",
-  "theme_color": "#2A4BFF",
+  "background_color": "#FFFFFF",
+  "theme_color": "#111111",
   "categories": ["productivity", "lifestyle"],
   "icons": [
     {
@@ -34,15 +34,21 @@
   ],
   "shortcuts": [
     {
-      "name": "오늘 기록하기",
-      "short_name": "오늘",
-      "url": "./index.html#today",
+      "name": "월간 캘린더",
+      "short_name": "캘린더",
+      "url": "./index.html#calendar/month",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "시간 리포트",
-      "short_name": "리포트",
-      "url": "./index.html#report",
+      "name": "오늘의 행동",
+      "short_name": "행동",
+      "url": "./index.html#actions/today",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "타임박스",
+      "short_name": "타임박스",
+      "url": "./index.html#timebox",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     }
   ]

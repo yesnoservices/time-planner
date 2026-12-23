@@ -1,32 +1,32 @@
 <!doctype html>
-<html lang="ko" data-theme="light" data-accent="cobalt" data-font="pretendard" data-view="today">
+<html lang="ko" data-theme="light" data-font="pretendard" data-view="calendar">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>시간가치 플래너 — 시간을 돈으로 환산하는 하루 다이어리</title>
-  <meta name="description" content="하루의 시간을 나의 기준 시급과 카테고리 배율로 환산해 기록하는 두들 플래너. 24시간 원형 차트, 캘린더, 할 일, 습관, 리포트, 클라우드 동기화.">
-  <meta name="theme-color" content="#F3EDE0">
+  <title>두들 플래너 — 블랙 앤 화이트 시간 기록 다이어리</title>
+  <meta name="description" content="캘린더 · 행동 습관 · 타임박스 · 시간 레포트 · 목표 관리까지 담은 블랙 앤 화이트 두들 플래너 PWA. 오프라인에서도 기록되고 기기끼리 동기화돼요.">
+  <meta name="theme-color" content="#FFFFFF">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="icons/favicon-16.png" sizes="16x16" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="시간가치">
+  <meta name="apple-mobile-web-app-title" content="두들 플래너">
 
   <!-- prevent theme flash: apply saved appearance before first paint -->
   <script>
     (function () {
       try {
-        var s = JSON.parse(localStorage.getItem('time-planner-state-v1') || 'null');
+        var s = JSON.parse(localStorage.getItem('time-planner-state-v2') || 'null');
         var set = s && s.settings;
         if (set) {
           var t = set.theme || 'light';
           if (t === 'system') t = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
           document.documentElement.dataset.theme = t;
-          if (set.accent) document.documentElement.dataset.accent = set.accent;
           if (set.font) document.documentElement.dataset.font = set.font;
         }
       } catch (e) {}
@@ -43,83 +43,62 @@
 <body>
   <header class="app-header">
     <div class="header-inner">
-      <button type="button" class="brand" data-action="nav" data-view="today" aria-label="시간가치 플래너 홈">
+      <button type="button" class="brand" data-nav="calendar" aria-label="두들 플래너 캘린더로 이동">
         <span class="brand-mark" aria-hidden="true">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.3V12l3.1 2"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="4"/><path d="M8 3v3.5M16 3v3.5M7.5 13.2l3 3 6-6.4"/></svg>
         </span>
-        <span class="brand-text"><strong>시간가치</strong><em>플래너</em></span>
+        <span class="brand-name"><strong>두들</strong> 플래너</span>
       </button>
 
       <nav class="top-tabs" aria-label="화면 전환">
-        <button type="button" data-action="nav" data-view="today">오늘</button>
-        <button type="button" data-action="nav" data-view="plan">캘린더·할일</button>
-        <button type="button" data-action="nav" data-view="report">리포트</button>
-        <button type="button" data-action="nav" data-view="settings">설정</button>
+        <button type="button" data-nav="calendar">캘린더</button>
+        <button type="button" data-nav="actions">행동</button>
+        <button type="button" data-nav="timebox">타임박스</button>
+        <button type="button" data-nav="report">레포트</button>
+        <button type="button" data-nav="goals">목표</button>
       </nav>
 
       <div class="header-right">
-        <button type="button" class="sync-chip" data-action="nav" data-view="settings" data-sync-chip data-mode="local" aria-label="동기화 상태 — 설정으로 이동">
+        <button type="button" class="sync-chip" data-sync-chip data-mode="local" data-nav="settings" aria-label="동기화 상태 — 설정으로 이동">
           <span class="sync-dot"></span><span>로컬 모드</span>
         </button>
         <button type="button" class="icon-btn" id="theme-toggle" data-action="toggle-theme" aria-label="테마 전환"></button>
+        <button type="button" class="icon-btn" data-nav="settings" aria-label="설정">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h8M16 7.5h4M4 16.5h4M12 16.5h8"/><circle cx="14" cy="7.5" r="2"/><circle cx="10" cy="16.5" r="2"/></svg>
+        </button>
       </div>
     </div>
   </header>
 
   <main class="app-main">
-    <section class="view active" id="view-today" aria-label="오늘">
-      <div id="today-hero"></div>
-      <div class="today-grid">
-        <div class="today-left">
-          <div id="slot-composer"></div>
-          <div id="slot-timeline"></div>
-          <div id="slot-today-todos" class="today-plan-extra"></div>
-          <div id="slot-today-habits" class="today-plan-extra"></div>
-        </div>
-        <div class="today-right">
-          <div id="slot-chart"></div>
-          <div id="slot-summary"></div>
-          <div id="slot-today-calendar" class="today-plan-extra"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="view" id="view-plan" aria-label="캘린더와 할 일">
-      <div id="plan-hero"></div>
-      <div class="plan-grid">
-        <div id="slot-plan-calendar"></div>
-        <div class="plan-side">
-          <div id="slot-plan-todos"></div>
-          <div id="slot-plan-habits"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="view" id="view-report" aria-label="리포트">
-      <div id="slot-report"></div>
-    </section>
-
-    <section class="view" id="view-settings" aria-label="설정">
-      <div id="slot-settings"></div>
-    </section>
+    <section class="view" id="view-calendar" aria-label="캘린더"></section>
+    <section class="view" id="view-actions" aria-label="행동과 습관"></section>
+    <section class="view" id="view-timebox" aria-label="타임박스"></section>
+    <section class="view" id="view-report" aria-label="시간 레포트"></section>
+    <section class="view" id="view-goals" aria-label="목표 관리"></section>
+    <section class="view" id="view-settings" aria-label="설정"></section>
   </main>
 
   <nav class="bottom-tabs" aria-label="하단 탭">
-    <button type="button" data-action="nav" data-view="today">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3.2 2"/></svg>
-      <span>오늘</span>
+    <button type="button" data-nav="calendar">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8.5 14l2.2 2.2 4.2-4.4"/></svg>
+      <span>캘린더</span>
     </button>
-    <button type="button" data-action="nav" data-view="plan">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8.5 14l2.3 2.3 4.2-4.4"/></svg>
-      <span>캘린더·할일</span>
+    <button type="button" data-nav="actions">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8L16.2 9"/></svg>
+      <span>행동</span>
     </button>
-    <button type="button" data-action="nav" data-view="report">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20h17M6.5 20v-8M12 20V4.5M17.5 20v-6"/></svg>
-      <span>리포트</span>
+    <button type="button" data-nav="timebox">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><path d="M12 4.5v15M6 9.5h3.5M14.5 14h3.5"/></svg>
+      <span>타임박스</span>
     </button>
-    <button type="button" data-action="nav" data-view="settings">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h8M16 7h4M4 17h4M12 17h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-      <span>설정</span>
+    <button type="button" data-nav="report">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M6.5 20v-7M12 20V5M17.5 20v-4"/></svg>
+      <span>레포트</span>
+    </button>
+    <button type="button" data-nav="goals">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
+      <span>목표</span>
     </button>
   </nav>
 
@@ -128,7 +107,7 @@
   <input type="file" id="import-file" accept="application/json,.json" hidden>
 
   <noscript>
-    <div style="padding:24px;text-align:center;font-weight:700">시간가치 플래너를 쓰려면 브라우저에서 JavaScript를 켜 주세요.</div>
+    <div style="padding:24px;text-align:center;font-weight:700">두들 플래너를 쓰려면 브라우저에서 JavaScript를 켜 주세요.</div>
   </noscript>
 
   <script src="sync.js"></script>

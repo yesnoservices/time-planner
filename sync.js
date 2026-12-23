@@ -1,10 +1,11 @@
 /* ══════════════════════════════════════════════════════════════
-   시간가치 플래너 — sync.js
+   두들 플래너 v2 — sync.js
    Supabase 클라우드 동기화 어댑터 (설정 전에는 로컬 모드로 조용히 동작)
 
    - planner_state 테이블에 { id, state(jsonb), updated_at } 행 하나로 저장
    - id = 'tp_' + SHA-256('time-planner:' + 동기화 코드)  → 코드 원문은 서버에 남지 않음
-   - 양방향 병합: 항목별 updatedAt + 삭제 tombstone 기준으로 최신 항목 채택
+   - 양방향 병합: v2 상태(entries · blocks · actions · goals · actionLogs · photos)
+     항목별 updatedAt + 삭제 tombstone 기준으로 최신 항목 채택 (mergeStates 는 app.js 훅)
    - 로컬 변경 시 디바운스 푸시(1.2s), 45초 폴링, 탭 복귀/온라인 전환 시 동기화
    ══════════════════════════════════════════════════════════════ */
 (function (global) {
