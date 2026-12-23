@@ -1,7 +1,9 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.4.0 — app.js
+   yesno planner v2.4.1 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
    (상태 · 계산 · 렌더링 · 이벤트 · 15분 단위 기록 시간/지속 시간 · 타임블록 연동)
+   v2.4.1: 새로고침·업데이트 후 설정 화면의 동기화 설정(URL·Anon Key·동기화 코드)이
+           첫 렌더부터 채워지도록 동기화 설정을 화면 렌더보다 먼저 복원한다
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -9,7 +11,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.4.0';
+  const APP_VERSION = '2.4.1';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -1111,7 +1113,7 @@
     const bs = blocksOn(ds);
     const hourPx = getTbHourPx();
     const plan = bs.filter(b => b.kind === 'plan'), actual = bs.filter(b => b.kind === 'actual');
-    return pageHead('TIMEBOX · PLAN vs ACTUAL', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('tb-prev', 'tb-today', 'tb-next', null, `<button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>`))
+    return pageHead('TIMEBOX · PLAN vs ACTUAL', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('tb-prev', 'tb-today', 'tb-next', null, `<button type="button" class="btn sm" data-action="import-plan-to-actual">${I.refresh} 계획 → 실행 가져오기</button><button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>`))
       + `<div class="month-legend"><span>계획 <b>${formatDuration(plan.reduce((t, b) => t + durationMin(b.start, b.end), 0))}</b></span><span>실행 <b>${formatDuration(actual.reduce((t, b) => t + durationMin(b.start, b.end), 0))}</b></span><span>블록을 끌어 옮기고, 아래 손잡이로 길이를 조절해요</span></div>`
       + `<div class="tb-grid">${timeboxColHtml(ds, 'plan', plan, hourPx)}${timeboxColHtml(ds, 'actual', actual, hourPx)}</div>`;
   }
@@ -1353,6 +1355,23 @@
     }
     return `<span class="sync-dot"></span><div><strong>${esc(title)}</strong>${esc(desc)}</div>`;
   }
+  // 설정 화면의 동기화 입력칸을 저장된 설정으로 채운다 (빈칸으로 남아 '설정이 사라진' 것처럼 보이지 않도록)
+  let syncingFormHydrate = false;
+  function syncFormConfig(cfg) {
+    const form = $('#view-settings [data-form="sync-form"]');
+    if (!form) return;
+    const vals = { 'sync-url': cfg ? cfg.url : '', 'sync-key': cfg ? cfg.anonKey : '', 'sync-code': cfg ? cfg.code : '' };
+    Object.keys(vals).forEach(name => {
+      const inp = form.querySelector(`[name="${name}"]`);
+      if (!inp || document.activeElement === inp) return; // 입력 중인 칸은 건드리지 않는다
+      if (!inp.value && vals[name]) inp.value = vals[name];
+    });
+    // 설정이 있는데 동작 버튼(지금 동기화·연결 해제)이 없는 렌더라면 한 번 다시 그린다
+    if (cfg && !syncingFormHydrate && !form.querySelector('[data-action="sync-now"]')) {
+      syncingFormHydrate = true;
+      try { renderSettings(); } finally { syncingFormHydrate = false; }
+    }
+  }
   function updateStatusUI() {
     if (!window.TimePlannerSync) return;
     const st = window.TimePlannerSync.getStatus();
@@ -1371,6 +1390,7 @@
       el.dataset.mode = st.mode || 'local';
       el.innerHTML = syncBannerHtml(st);
     });
+    syncFormConfig(cfg);
   }
 
   function settingsHtml() {
@@ -1739,10 +1759,61 @@
         <div class="tpl-save-row"><button type="button" class="btn ghost sm" data-action="save-block-template">★ 자주 쓰는 블록으로 저장</button></div>
         <div class="modal-actions">
           ${b ? `<button type="button" class="btn danger sm spacer" data-action="delete-block" data-id="${b.id}">${I.trash} 삭제</button>` : ''}
+          ${b && b.kind === 'plan' ? `<button type="button" class="btn ghost sm" data-action="copy-block-to-actual" data-id="${b.id}">${I.refresh} 실행으로 복사</button>` : ''}
           <button type="button" class="btn ghost" data-action="modal-close">취소</button>
           <button type="submit" class="btn primary">${b ? '저장' : '블록 추가'}</button>
         </div>
       </form>`);
+  }
+
+  // ───────────────────────── 계획(Plan) → 실행(Actual) 가져오기·복사 (v2.4.1) ─────────────────────────
+  function samePlanActual(a, date, title, start, end) {
+    return a.kind === 'actual' && a.date === date && String(a.title || '') === String(title || '') && a.start === start && a.end === end;
+  }
+  function actualBlockFromPlan(p, ts, catIds) {
+    return { id: uid('blk'), date: p.date, kind: 'actual', title: p.title, start: p.start, end: p.end,
+      categoryId: catIds.has(p.categoryId) ? p.categoryId : ((state.categories[0] && state.categories[0].id) || ''), createdAt: ts, updatedAt: ts };
+  }
+  function undoCreatedActualBlocks(created) {
+    const ids = new Set(created.map(b => b.id));
+    const ts = nowTs();
+    state.blocks = state.blocks.filter(b => !ids.has(b.id));
+    created.forEach(b => { state.tombstones.blocks[b.id] = ts; });
+    mutate();
+    showToast('가져온 실행 블록을 되돌렸어요');
+  }
+  function importPlanToActual() {
+    const date = ui.tbDate || todayStr();
+    const dateBlocks = blocksOn(date);
+    const plans = dateBlocks.filter(b => b.kind === 'plan');
+    if (!plans.length) { showToast('이 날짜에 가져올 계획(Plan) 블록이 없어요'); return; }
+    const catIds = new Set(state.categories.map(c => c.id));
+    const ts = nowTs();
+    const created = [];
+    let skipped = 0;
+    plans.forEach(p => {
+      const dup = dateBlocks.some(b => samePlanActual(b, p.date, p.title, p.start, p.end))
+        || created.some(b => b.title === p.title && b.start === p.start && b.end === p.end);
+      if (dup) { skipped++; return; }
+      const nb = actualBlockFromPlan(p, ts, catIds);
+      state.blocks.push(nb); created.push(nb);
+    });
+    if (!created.length) { showToast(`이미 같은 실행 블록이 있어요 (중복 ${skipped}개 건너뜀)`); return; }
+    mutate();
+    const msg = skipped
+      ? `계획 ${created.length}개를 실행으로 가져왔어요 (중복 ${skipped}개 건너뜀)`
+      : `계획 ${created.length}개를 실행으로 가져왔어요`;
+    showToast(msg, { actionLabel: '실행취소', onAction: () => undoCreatedActualBlocks(created) });
+  }
+  function copyBlockToActual(id) {
+    const b = state.blocks.find(x => x.id === id); if (!b) return;
+    if (b.kind !== 'plan') { showToast('계획(Plan) 블록만 실행으로 복사할 수 있어요'); return; }
+    if (state.blocks.some(x => samePlanActual(x, b.date, b.title, b.start, b.end))) { showToast('이미 같은 실행 블록이 있어요'); return; }
+    const catIds = new Set(state.categories.map(c => c.id));
+    const nb = actualBlockFromPlan(b, nowTs(), catIds);
+    state.blocks.push(nb);
+    closeModal(); mutate();
+    showToast('실행 블록으로 복사했어요 — 실행 블록을 눌러 수정할 수 있어요', { actionLabel: '실행취소', onAction: () => undoCreatedActualBlocks([nb]) });
   }
 
   function openActionModal(id) {
@@ -2333,6 +2404,8 @@
       case 'add-entry': openEntryModal({ date: ds.date, hour: ds.hour === '' || ds.hour == null ? null : Number(ds.hour) }); break;
       case 'add-block': openBlockModal({ date: ds.date, kind: ds.kind || 'actual' }); break;
       case 'open-block': openBlockModal({ id: ds.id }); break;
+      case 'import-plan-to-actual': importPlanToActual(); break;
+      case 'copy-block-to-actual': copyBlockToActual(ds.id); break;
       case 'save-block-template': saveBlockTemplateFromModal(); break;
       case 'apply-block-template': applyBlockTemplate(ds.id); break;
       case 'open-template-picker': openTemplatePicker(ui.view === 'timebox' ? ui.tbDate : ui.date); break;
@@ -2627,6 +2700,8 @@
   }
 
   // 설정 화면의 '업데이트 확인 (새로고침)' — standalone PWA에서도 탭 한 번으로 최신 버전 불러오기
+  // 주의: 지우는 것은 서비스 워커 캐시(time-planner-shell-*)뿐이다.
+  //       기록(time-planner-state-v2)과 동기화 설정(time-planner-sync-v1)이 든 localStorage는 절대 건드리지 않는다.
   function checkForUpdate() {
     showToast('업데이트 확인 중…', { duration: 1400 });
     let chain = Promise.resolve();
@@ -2689,6 +2764,18 @@
     applyAppearance();
     if (location.hash && location.hash.length > 1) applyHash(location.hash);
     syncHash();
+    // v2.4.1: 동기화 설정(localStorage 'time-planner-sync-v1')은 첫 렌더보다 먼저 복원해야 한다.
+    // 예전에는 render() 뒤에 TimePlannerSync.init()이 돌아, 새로고침(#settings 유지) 직후 설정 화면이
+    // Project URL · Anon Key · 동기화 코드가 빈칸이고 '지금 동기화 · 연결 해제' 버튼도 없는 채로 그려졌다.
+    if (window.TimePlannerSync) {
+      window.TimePlannerSync.init({
+        getState: () => state,
+        applyState: (s) => { state = normalizeState(s); persistLocal(); render(); },
+        mergeStates,
+        contentSig,
+        onStatus: () => updateStatusUI()
+      });
+    }
     render();
     registerSW();
 
@@ -2715,15 +2802,6 @@
       }, 160);
     });
 
-    if (window.TimePlannerSync) {
-      window.TimePlannerSync.init({
-        getState: () => state,
-        applyState: (s) => { state = normalizeState(s); persistLocal(); render(); },
-        mergeStates,
-        contentSig,
-        onStatus: () => updateStatusUI()
-      });
-    }
     updateStatusUI();
   }
 
