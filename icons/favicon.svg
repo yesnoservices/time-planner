@@ -1,13 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <!-- 풀블리드 딥 블랙 배경 (안쪽 원형 프레임 없음) -->
   <rect width="512" height="512" fill="#0E0E0E"/>
-  <!-- 바인더 링 2개 (화이트) -->
-  <rect x="166" y="92" width="34" height="96" rx="17" fill="#FFFFFF"/>
-  <rect x="312" y="92" width="34" height="96" rx="17" fill="#FFFFFF"/>
-  <!-- 화이트 플래너 페이지 -->
-  <rect x="100" y="140" width="312" height="304" rx="48" fill="#FFFFFF"/>
-  <!-- 페이지 안쪽 헤더 라인 (블랙) -->
-  <rect x="158" y="214" width="196" height="22" rx="11" fill="#0E0E0E"/>
-  <!-- 손그림 느낌 체크 (블랙) -->
-  <path d="M158 316 C 186 338, 210 362, 232 380 C 270 330, 312 280, 358 240" fill="none" stroke="#0E0E0E" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 둥근 흰색 라인 캘린더 (헤더 .brand-mark와 같은 심볼) -->
+  <rect x="110" y="148" width="292" height="272" rx="64" fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linejoin="round"/>
+  <!-- 상단 바인더 링 2개 -->
+  <path d="M187 122v60M325 122v60" fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round"/>
+  <!-- 체크 (✓) -->
+  <path d="M179 296l51 51 103-109" fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

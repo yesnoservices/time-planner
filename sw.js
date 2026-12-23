@@ -6,6 +6,7 @@
        캐시를 갱신한 뒤 반환. 오프라인/실패 시에만 캐시 반환
    - 아이콘 등 정적 자산: Cache-First + 백그라운드 갱신 (stale-while-revalidate)
    - install: skipWaiting · activate: 이전 time-planner-shell-* 캐시 삭제 + clients.claim
+   - 업그레이드 시 열린 창에 SW_UPDATED 알림 → 새 앱은 스스로 1회 새로고침, 구버전 앱은 새 캐시로 다시 열기
    ══════════════════════════════════════════════════════════════ */
 const CACHE_NAME = 'time-planner-shell-v2.2.1';
 const CACHE_PREFIX = 'time-planner-shell-';
@@ -43,18 +44,47 @@ self.addEventListener('install', event => {
   );
 });
 
+// 업그레이드 시 열려 있는 창과의 새 버전 확인(ACK) 대기용
+const swAcks = new Map();
+
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(
-        keys.filter(k => k.indexOf(CACHE_PREFIX) === 0 && k !== CACHE_NAME).map(k => caches.delete(k))
-      ))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    const oldKeys = keys.filter(k => k.indexOf(CACHE_PREFIX) === 0 && k !== CACHE_NAME);
+    await Promise.all(oldKeys.map(k => caches.delete(k)));
+    await self.clients.claim();
+    if (!oldKeys.length) return;
+    // 이전 버전에서 업그레이드된 경우: 열려 있는 창에 알린다.
+    // 새 app.js(v2.2.1+)는 SW_ACK를 보내고 스스로 한 번 새로고침하며,
+    // 구버전 app.js(예: v2.2.0)는 ACK가 없으므로 잠시 뒤 새 캐시로 다시 연다.
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
+    if (!wins.length) return;
+    const acked = new Set();
+    const allAcked = new Promise(resolve => {
+      let left = wins.length;
+      const timer = setTimeout(resolve, 400);
+      wins.forEach(c => swAcks.set(c.id, () => {
+        acked.add(c.id);
+        if (--left <= 0) { clearTimeout(timer); resolve(); }
+      }));
+    });
+    wins.forEach(c => { try { c.postMessage({ type: 'SW_UPDATED', cache: CACHE_NAME }); } catch (e) { /* noop */ } });
+    await allAcked;
+    swAcks.clear();
+    // 주의: navigate 결과를 activate(waitUntil) 안에서 기다리면 활성화가 끝나지 않아 교착된다.
+    // 새 캐시로 다시 열기만 요청하고 활성화는 바로 끝낸다.
+    wins.filter(c => !acked.has(c.id)).forEach(c => {
+      try { Promise.resolve(c.navigate(c.url)).catch(() => null); } catch (e) { /* noop */ }
+    });
+  })());
 });
 
 self.addEventListener('message', event => {
-  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data === 'SKIP_WAITING') { self.skipWaiting(); return; }
+  if (event.data === 'SW_ACK' && event.source && event.source.id) {
+    const done = swAcks.get(event.source.id);
+    if (done) done();
+  }
 });
 
 // 브라우저 HTTP 캐시를 건너뛰고 서버에 최신 파일을 확인한다

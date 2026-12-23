@@ -2325,6 +2325,12 @@
       if (!swInitSeen) { swInitSeen = true; return; }
       reloadOnce();
     });
+    // 새 서비스 워커가 업그레이드를 알리면 ACK 후 한 번만 새로고침(무한 리로드 방지)
+    sw.addEventListener('message', (e) => {
+      if (!e.data || e.data.type !== 'SW_UPDATED') return;
+      try { if (sw.controller) sw.controller.postMessage('SW_ACK'); } catch (err) { /* noop */ }
+      reloadOnce();
+    });
     // 홈 화면 PWA로 돌아올 때(visibilitychange)도 업데이트를 가볍게 확인 (30초 스로틀)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
