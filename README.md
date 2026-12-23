@@ -160,7 +160,7 @@ create policy "planner_state_anon_all"
 - **635 PASS / 0 FAIL** — 데스크톱(1440×950) · 아이패드(820×1180) · 모바일(390×844) × 10개 핵심 화면(+설정): 콘솔 에러 0건 · 가로 넘침 0px · 금액/시급 요소 0건
 - 조작 검증: 기록·사진 첨부·타임블록 드래그 생성/이동/리사이즈/실행취소, 행동 체크·성공/실패 순환·트래커, 타임박스, 레포트 계산(시드 직접 계산과 일치), 목표 진행률 자동/수동, 카테고리 관리, JSON 백업/복원/초기화, v1 이전
 - PWA/동기화: 서비스 워커 `time-planner-shell-v2.0.0` 캐시 · 오프라인 새로고침 · Supabase 모의 서버로 연결/병합/자동 푸시/오류/해제
-- 상세: [`verify/TEST_REPORT.md`](verify/TEST_REPORT.md) · 실행 로그 `verify/test-logs/` · 스크린샷 `verify/screenshots/` (48장)
+- 상세: [`verify/TEST_REPORT.md`](verify/TEST_REPORT.md) · 실행 로그 `verify/test-logs/` · 스크린샷 `verify/screenshots/` (48장 + 라이브 반영 확인 2장)
 
 ```bash
 cd verify && python3 run_all.py
