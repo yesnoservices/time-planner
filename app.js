@@ -1355,7 +1355,7 @@
     setSelectValue(form.querySelector('[name="end"]'), t.end);
     setSelectValue(form.querySelector('[name="categoryId"]'), t.categoryId);
     $$('.tpl-chip', form).forEach(ch => ch.classList.toggle('active', ch.dataset.id === id));
-    showToast('템플릿을 불러왔어요 · 내용을 확인하고 추가해 주세요', { duration: 2600 });
+    showToast('템플릿을 불러왔어요 · 내용을 확인하고 저장해 주세요', { duration: 2600 });
   }
   function saveBlockTemplateFromModal() {
     const form = $('#modal-root form[data-form="block"]'); if (!form) return;
