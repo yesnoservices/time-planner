@@ -233,7 +233,7 @@
     s.goals = s.goals.filter(g => g && g.id).map(g => ({
       id: String(g.id), title: String(g.title || '목표'), startDate: g.startDate || todayStr(), endDate: g.endDate || todayStr(),
       progress: clamp(Math.round(Number(g.progress) || 0), 0, 100),
-      milestones: Array.isArray(g.milestones) ? g.milestones.filter(m => m && m.id).map(m => ({ id: String(m.id), text: String(m.text || ''), done: !!m.done })) : [],
+      milestones: Array.isArray(g.milestones) ? g.milestones.filter(m => m && m.id).map(m => ({ id: String(m.id), text: String(m.text || ''), done: !!m.done, updatedAt: Number(m.updatedAt) || 0 })) : [],
       createdAt: g.createdAt || 0, updatedAt: g.updatedAt || 0
     }));
     if (!s.actionLogs || typeof s.actionLogs !== 'object' || Array.isArray(s.actionLogs)) s.actionLogs = {};
@@ -327,7 +327,8 @@
     reportPeriod: 'week',
     reportAnchor: todayStr(),
     reportQ: '',
-    goalFilter: 'all'
+    goalFilter: 'all',
+    msEdit: null // 목표 마일스톤 인라인 수정 중 { goal, ms }
   };
   let lastWeekKey = ''; // 주간 뷰: 같은 주 안에서는 수동 스크롤 위치를 유지
 
@@ -1118,10 +1119,22 @@
   function goalCardHtml(g) {
     const ms = g.milestones || [];
     const st = goalStatusInfo(g);
-    const msHtml = ms.length ? `<div class="ms-list">${ms.map(m => `<div class="ms-row">
+    const msHtml = ms.length ? `<div class="ms-list">${ms.map(m => {
+      if (ui.msEdit && ui.msEdit.goal === g.id && ui.msEdit.ms === m.id) {
+        return `<div class="ms-row editing" data-ms-id="${m.id}">
+          <form class="ms-edit-form" data-form="ms-edit" data-goal="${g.id}" data-ms="${m.id}" autocomplete="off">
+            <input type="text" class="ms-edit-input" name="ms-text" value="${esc(m.text)}" maxlength="80" aria-label="마일스톤 수정" required>
+            <button type="submit" class="ms-edit-save" aria-label="마일스톤 저장">${I.check}</button>
+            <button type="button" class="ms-edit-cancel" data-action="cancel-edit-ms" aria-label="마일스톤 수정 취소">×</button>
+          </form>
+        </div>`;
+      }
+      return `<div class="ms-row" data-ms-id="${m.id}">
         <button type="button" class="subcheck ${m.done ? 'on' : ''}" data-action="toggle-ms" data-goal="${g.id}" data-ms="${m.id}"><span class="subbox">${m.done ? I.check : ''}</span><span class="${m.done ? 'strike' : ''}">${esc(m.text)}</span></button>
+        <button type="button" class="ms-edit" data-action="edit-ms" data-goal="${g.id}" data-ms="${m.id}" aria-label="${esc(m.text)} 수정">${I.edit}</button>
         <button type="button" class="ms-del" data-action="delete-ms" data-goal="${g.id}" data-ms="${m.id}" aria-label="${esc(m.text)} 삭제">×</button>
-      </div>`).join('')}</div>` : `<p class="goal-noms">마일스톤을 추가하면 체크할 때마다 진행률이 자동으로 올라가요. 슬라이더로 직접 조정해도 돼요.</p>`;
+      </div>`;
+    }).join('')}</div>` : `<p class="goal-noms">마일스톤을 추가하면 체크할 때마다 진행률이 자동으로 올라가요. 슬라이더로 직접 조정해도 돼요.</p>`;
     return `<article class="card goal-card ${g.progress >= 100 ? 'done' : ''}" data-goal-id="${g.id}">
       <div class="goal-head">
         <h3>${esc(g.title)}</h3>
@@ -1611,7 +1624,8 @@
   function toggleMs(goalId, msId) {
     const g = state.goals.find(x => x.id === goalId); if (!g) return;
     const m = g.milestones.find(x => x.id === msId); if (!m) return;
-    m.done = !m.done; recomputeGoalProgress(g); g.updatedAt = nowTs(); mutate();
+    const ts = nowTs();
+    m.done = !m.done; m.updatedAt = ts; recomputeGoalProgress(g); g.updatedAt = ts; mutate();
   }
   function deleteMs(goalId, msId) {
     const g = state.goals.find(x => x.id === goalId); if (!g) return;
@@ -1943,6 +1957,7 @@
   function render() {
     applyAppearance();
     document.documentElement.dataset.view = ui.view;
+    if (ui.view !== 'goals') ui.msEdit = null;
     if (ui.view !== 'calendar') lastWeekKey = '';
     $$('.view').forEach(v => { const on = v.id === 'view-' + ui.view; v.classList.toggle('active', on); if (!on && v.innerHTML) v.innerHTML = ''; });
     $$('.top-tabs [data-nav], .bottom-tabs [data-nav]').forEach(b => {
@@ -2056,6 +2071,14 @@
       case 'delete-goal': askDeleteGoal(ds.id); break;
       case 'toggle-ms': toggleMs(ds.goal, ds.ms); break;
       case 'delete-ms': deleteMs(ds.goal, ds.ms); break;
+      case 'edit-ms': {
+        ui.msEdit = { goal: ds.goal, ms: ds.ms };
+        render();
+        const inp = $('#view-goals .ms-edit-input');
+        if (inp) { try { inp.focus(); inp.select(); } catch (err) { /* noop */ } }
+        break;
+      }
+      case 'cancel-edit-ms': ui.msEdit = null; render(); break;
       case 'set-font': state.settings.font = FONTS[ds.font] ? ds.font : 'pretendard'; state.settingsUpdatedAt = nowTs(); mutate(); break;
       case 'set-theme': setTheme(ds.mode); break;
       case 'toggle-theme': setTheme(resolvedTheme() === 'dark' ? 'light' : 'dark'); break;
@@ -2157,8 +2180,21 @@
     } else if (kind === 'ms-add') {
       const g = state.goals.find(x => x.id === form.dataset.goal); if (!g) return;
       const text = String(fd.get('ms-text') || '').trim(); if (!text) return;
-      g.milestones.push({ id: uid('ms'), text, done: false });
-      recomputeGoalProgress(g); g.updatedAt = nowTs(); mutate();
+      const ts = nowTs();
+      g.milestones.push({ id: uid('ms'), text, done: false, updatedAt: ts });
+      recomputeGoalProgress(g); g.updatedAt = ts; mutate();
+    } else if (kind === 'ms-edit') {
+      const g = state.goals.find(x => x.id === form.dataset.goal);
+      if (!g) return;
+      const m = (g.milestones || []).find(x => x.id === form.dataset.ms);
+      if (!m) return;
+      const text = String(fd.get('ms-text') || '').trim();
+      if (!text) { showToast('마일스톤 내용을 입력해 주세요'); const inp = form.querySelector('input[name="ms-text"]'); if (inp) inp.focus(); return; }
+      if (m.text === text) { ui.msEdit = null; render(); return; }
+      const ts = nowTs();
+      m.text = text; m.updatedAt = ts; g.updatedAt = ts; // 완료 여부(done) · 진행률은 그대로 유지
+      ui.msEdit = null;
+      mutate(); showToast('마일스톤을 수정했어요');
     } else if (kind === 'cat-add') {
       const name = String(fd.get('name') || '').trim();
       if (!name) { showToast('카테고리 이름을 입력해 주세요'); return; }
@@ -2222,7 +2258,11 @@
     }
   }
   function handleKeydown(e) {
-    if (e.key === 'Escape') { if ($('#modal-root').innerHTML) closeModal(); return; }
+    if (e.key === 'Escape') {
+      if ($('#modal-root').innerHTML) { closeModal(); return; }
+      if (ui.msEdit) { ui.msEdit = null; render(); return; }
+      return;
+    }
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('tblock')) {
       e.preventDefault(); const id = e.target.dataset.id; if (id) openBlockModal({ id });
     }

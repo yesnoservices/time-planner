@@ -649,6 +649,17 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
 .ms-row .subcheck { flex: 1; font-size: 13px; min-width: 0; }
 .ms-del { flex: none; width: 22px; height: 22px; border-radius: 50%; color: var(--faint); font-size: 15px; line-height: 1; }
 .ms-del:hover { color: var(--ink); background: var(--surface-3); }
+.ms-edit { flex: none; width: 22px; height: 22px; border-radius: 50%; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; }
+.ms-edit:hover { color: var(--ink); background: var(--surface-3); }
+.ms-edit .ico { width: 13px; height: 13px; }
+.ms-row.editing { gap: 0; }
+.ms-edit-form { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.ms-edit-input { min-height: 32px; height: 32px; padding: 4px 9px; font-size: 12.5px; flex: 1; min-width: 0; }
+.ms-edit-save, .ms-edit-cancel { flex: none; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); }
+.ms-edit-save { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.ms-edit-save .ico { width: 14px; height: 14px; stroke-width: 2.8; }
+.ms-edit-cancel { color: var(--muted); font-size: 15px; line-height: 1; }
+.ms-edit-cancel:hover { color: var(--ink); background: var(--surface-3); }
 .ms-add { display: flex; gap: 6px; }
 .ms-add input { min-height: 32px; padding: 4px 9px; font-size: 12.5px; }
 .ms-add .btn { height: 32px; padding: 0 10px; flex: none; }
