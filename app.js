@@ -9,7 +9,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.0.0';
+  const APP_VERSION = '2.1.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -322,6 +322,7 @@
     reportQ: '',
     goalFilter: 'all'
   };
+  let lastWeekKey = ''; // 주간 뷰: 같은 주 안에서는 수동 스크롤 위치를 유지
 
   // ───────────────────────── persistence + mutation ─────────────────────────
   let state = freshState();
@@ -574,34 +575,53 @@
       + `<div class="card month-card"><div class="weekhead"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="month-grid">${cells}</div></div>`;
   }
 
+  // 연간 캘린더: 좌측 고정 월(JAN~DEC) + 우측 가로 스크롤 1~31일 셀
   function yearHtml() {
     const y = ui.year;
     const eIdx = indexByDate(state.entries), bIdx = indexByDate(state.blocks);
     const today = todayStr();
-    const cards = [];
+    let totalDays = 0, totalEntries = 0, totalBlocks = 0;
+    const rows = [];
     for (let m = 0; m < 12; m++) {
       const dim = new Date(y, m + 1, 0).getDate();
-      const firstDow = new Date(y, m, 1).getDay();
       let cells = '';
-      for (let i = 0; i < firstDow; i++) cells += '<span class="yblank"></span>';
-      let count = 0;
-      for (let d = 1; d <= dim; d++) {
+      for (let d = 1; d <= 31; d++) {
+        if (d > dim) {
+          // 해당 월에 없는 날짜(2월 29~31일, 4월 31일 등)는 연한 비활성 칸
+          cells += `<span class="yday-out" aria-hidden="true"><span class="ynum">${d}</span></span>`;
+          continue;
+        }
         const ds = `${y}-${pad2(m + 1)}-${pad2(d)}`;
-        const es = eIdx.get(ds) || [], bs = bIdx.get(ds) || [];
+        const es = (eIdx.get(ds) || []).slice().sort((a, b) => (a.hour == null ? 99 : a.hour) - (b.hour == null ? 99 : b.hour) || (a.createdAt || 0) - (b.createdAt || 0));
+        const bs = bIdx.get(ds) || [];
         const has = es.length || bs.length;
-        if (has) count++;
+        if (has) totalDays++;
+        totalEntries += es.length; totalBlocks += bs.length;
         const photo = mcellPhoto(es);
-        cells += `<button type="button" class="yday ${has ? 'has' : ''} ${photo ? 'with-photo' : ''} ${ds === today ? 'today' : ''}" data-action="open-day" data-date="${ds}" title="${m + 1}월 ${d}일${has ? ` · 기록 ${es.length + bs.length}개` : ''}">
-          ${photo ? `<img class="ydot-img" src="${photo}" alt="" loading="lazy">` : ''}<span class="ynum">${d}</span>${(!photo && has) ? '<span class="ydot"></span>' : ''}</button>`;
+        const lines = es.slice(0, 2).map(e => `<span class="yline ${e.done ? 'done' : ''}"><span class="mk">${e.done ? '✓' : '·'}</span>${esc(e.title || '메모')}</span>`).join('');
+        const memoHit = es.find(e => e.memo);
+        const memo = memoHit ? `<span class="ymemo hand">${esc(memoHit.memo)}</span>` : '';
+        const more = es.length > 2 ? `<span class="ymore">+${es.length - 2}</span>` : '';
+        cells += `<button type="button" class="yday ${has ? 'has' : ''} ${photo ? 'with-photo' : ''} ${ds === today ? 'today' : ''}" data-action="open-day" data-date="${ds}" aria-label="${m + 1}월 ${d}일${has ? ` · 기록 ${es.length + bs.length}개` : ''}">
+          <span class="ynum">${d}</span>
+          ${photo ? `<img class="ydot-img yday-photo" src="${photo}" alt="" loading="lazy">` : ''}
+          <span class="yday-lines">${lines}${memo}</span>
+          ${(!photo && !lines && bs.length) ? '<span class="ydot"></span>' : ''}${more}
+        </button>`;
       }
-      cards.push(`<div class="ycard">
-        <div class="ycard-head"><button type="button" class="ymonth" data-action="open-month" data-m="${m}" aria-label="${m + 1}월 크게 보기">${MONTHS_SHORT[m]}</button><span class="ycount">${count ? count + '일 기록' : ''}</span></div>
-        <div class="yweek-row"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
-        <div class="ydays">${cells}</div>
+      rows.push(`<div class="yrow" role="row">
+        <div class="ymonth-cell" role="rowheader"><button type="button" class="ymonth" data-action="open-month" data-m="${m}" aria-label="${m + 1}월 크게 보기">${MONTHS_SHORT[m]}</button></div>
+        ${cells}
       </div>`);
     }
-    return pageHead('CALENDAR · YEAR', `${y} <span class="h-sub">한 해의 기록</span>`, navTools('year-prev', 'year-today', 'year-next'))
-      + `<div class="year-grid">${cards.join('')}</div>`;
+    const tools = `<button type="button" class="icon-btn" data-action="year-prev" aria-label="이전 해">${I.chevL}</button>
+      <span class="range-pill year-pill">${y}</span>
+      <button type="button" class="icon-btn" data-action="year-next" aria-label="다음 해">${I.chevR}</button>
+      <button type="button" class="btn sm" data-action="year-today">오늘</button>
+      <button type="button" class="btn sm" data-action="year-month">월간 보기</button>`;
+    return pageHead('CALENDAR · YEAR', `연간 캘린더 <span class="h-sub">${y}</span>`, tools)
+      + `<div class="month-legend year-legend"><span>기록한 날 <b>${totalDays}일</b></span><span>할 일·기록 <b>${totalEntries}개</b></span><span>타임블록 <b>${totalBlocks}개</b></span><span>좌우로 스크롤해 1~31일을 봐요 · 월 이름을 누르면 월간 보기</span></div>`
+      + `<div class="year-scroll" data-year-scroll>${rows.join('')}</div>`;
   }
 
   function entryRowHtml(e, opts) {
@@ -609,10 +629,11 @@
     const photo = e.photoId && state.photos[e.photoId] ? state.photos[e.photoId].dataUrl : null;
     const cls = opts.week ? 'wentry' : 'entry-row';
     if (opts.week) {
+      const time = e.hour != null ? `<span class="wentry-time hand">${pad2(e.hour)}:00</span>` : '';
       return `<div class="${cls} ${e.done ? 'done' : ''}">
         <button type="button" class="rcheck" data-action="toggle-entry" data-id="${e.id}" aria-label="${esc(e.title)} 완료 전환">${e.done ? I.check : ''}</button>
         <button type="button" class="wentry-main" data-action="open-entry" data-id="${e.id}">
-          <span class="wentry-title">${esc(e.title || '메모')}</span>
+          <span class="wentry-title">${time}${esc(e.title || '메모')}</span>
           ${e.memo ? `<span class="wentry-memo hand">${esc(e.memo)}</span>` : ''}
           ${photo ? `<img class="wentry-photo" src="${photo}" alt="">` : ''}
         </button></div>`;
@@ -633,29 +654,51 @@
       <span class="hb-time">${b.start}–${b.end}</span><span class="hb-title">${esc(b.title || '제목 없음')}</span></button>`;
   }
 
+  // 주간 캘린더: 월~일 7열 세로 컬럼 (좁은 화면에서는 7열 그리드 내부만 가로 스크롤)
   function weekHtml() {
-    const start = startOfWeekSun(ui.weekAnchor);
+    const start = startOfWeekMon(ui.weekAnchor);
     const days = Array.from({ length: 7 }, (_, i) => addDaysStr(start, i));
     const eIdx = indexByDate(state.entries), bIdx = indexByDate(state.blocks);
     const today = todayStr();
     const s = fromDateStr(days[0]), e = fromDateStr(days[6]);
-    const title = s.getMonth() === e.getMonth() ? `${MONTHS_SHORT[s.getMonth()]} ${s.getDate()} – ${e.getDate()}` : `${MONTHS_SHORT[s.getMonth()]} ${s.getDate()} – ${MONTHS_SHORT[e.getMonth()]} ${e.getDate()}`;
+    const range = `${s.getMonth() + 1}.${s.getDate()} – ${e.getMonth() + 1}.${e.getDate()}`;
+    const acts = sortedActions();
     const cols = days.map(ds => {
       const d = fromDateStr(ds);
-      const bs = (bIdx.get(ds) || []).slice().sort((a, b) => blockStartMin(a) - blockStartMin(b));
+      const bs = (bIdx.get(ds) || []).slice().sort((a, b) => blockStartMin(a) - blockStartMin(b) || (a.createdAt || 0) - (b.createdAt || 0));
       const es = (eIdx.get(ds) || []).slice().sort((a, b) => (a.hour == null ? 99 : a.hour) - (b.hour == null ? 99 : b.hour) || (a.createdAt || 0) - (b.createdAt || 0));
-      const body = [
-        ...bs.map(b => `<button type="button" class="wblock ${b.kind === 'plan' ? 'plan' : ''} shade-${shadeOfCatId(b.categoryId)}" data-action="open-block" data-id="${b.id}" title="${esc(b.title)}"><span class="wblock-time">${b.start}–${b.end}</span><span class="wblock-title">${esc(b.title || '제목 없음')}</span></button>`),
-        ...es.map(x => entryRowHtml(x, { week: true })),
-        !bs.length && !es.length ? '<div class="wempty">비어 있음</div>' : '',
-        `<button type="button" class="wadd" data-action="add-entry" data-date="${ds}" data-hour="">＋ 항목</button>`
-      ].join('');
-      return `<div class="wcol ${ds === today ? 'today' : ''}">
+      const planItems = es.map(x => entryRowHtml(x, { week: true })).join('');
+      const blockItems = bs.map(b => `<button type="button" class="wblock ${b.kind === 'plan' ? 'plan' : ''} shade-${shadeOfCatId(b.categoryId)}" data-action="open-block" data-id="${b.id}" title="${esc(b.title)}">
+          <span class="wblock-time">${b.start}–${b.end}<span class="wblock-kind">${b.kind === 'plan' ? '계획' : '실행'}</span></span>
+          <span class="wblock-title">${esc(b.title || '제목 없음')}</span></button>`).join('');
+      const actItems = acts.map(a => {
+        const st = statusOf(ds, a.id);
+        if (st !== 'done' && st !== 'partial') return '';
+        const log = getLog(ds, a.id);
+        const subs = a.subitems || [];
+        const doneSubs = subs.filter(sb => log && log.subs && log.subs[sb.id]);
+        const detail = doneSubs.length ? `<span class="wact-memo hand">${esc(doneSubs.map(sb => sb.text).join(' · '))}</span>` : '';
+        return `<div class="wact ${st}"><span class="wact-name"><span class="wact-mk">${st === 'done' ? '✓' : '△'}</span>${esc(a.name)}</span>${detail}</div>`;
+      }).join('');
+      const list = (blockItems || actItems)
+        ? `${blockItems}${actItems ? `<div class="wacts-head hand">행동 기록</div>${actItems}` : ''}`
+        : '<div class="wempty">비어 있음</div>';
+      return `<div class="wcol ${ds === today ? 'today' : ''}" data-date="${ds}">
         <button type="button" class="wcol-head" data-action="open-day" data-date="${ds}" aria-label="${fmtMDW(ds)} 일간 보기"><span class="wdow">${WEEKDAYS[d.getDay()]}</span><span class="wnum">${d.getDate()}</span></button>
-        <div class="wcol-body">${body}</div></div>`;
+        <div class="wplan">
+          <div class="wplan-head"><span class="wplan-label hand">PLAN</span><span class="wplan-count">${es.length ? es.length + '개' : ''}</span></div>
+          <div class="wplan-items">${planItems || '<span class="wplan-empty">계획 메모 없음</span>'}</div>
+          <button type="button" class="wadd" data-action="add-entry" data-date="${ds}" data-hour="">＋ 추가</button>
+        </div>
+        <div class="wlist">${list}</div>
+      </div>`;
     }).join('');
-    return pageHead('CALENDAR · WEEK', `${title} <span class="h-sub">${s.getFullYear()}</span>`, navTools('week-prev', 'week-today', 'week-next'))
-      + `<div class="week-grid">${cols}</div>`;
+    return pageHead('CALENDAR · WEEK', `${MONTHS_FULL[s.getMonth()]} <span class="h-sub">${s.getFullYear()}</span>`,
+        `<span class="week-range hand">${range}</span>
+         <button type="button" class="icon-btn" data-action="week-prev" aria-label="이전 주">${I.chevL}</button>
+         <button type="button" class="btn sm" data-action="week-today">오늘</button>
+         <button type="button" class="icon-btn" data-action="week-next" aria-label="다음 주">${I.chevR}</button>`)
+      + `<div class="week-scroll" data-week-scroll><div class="week-grid">${cols}</div></div>`;
   }
 
   function blockGeom(b, rangeStart, rangeEnd, hourPx) {
@@ -1759,6 +1802,7 @@
   function render() {
     applyAppearance();
     document.documentElement.dataset.view = ui.view;
+    if (ui.view !== 'calendar') lastWeekKey = '';
     $$('.view').forEach(v => { const on = v.id === 'view-' + ui.view; v.classList.toggle('active', on); if (!on && v.innerHTML) v.innerHTML = ''; });
     $$('.top-tabs [data-nav], .bottom-tabs [data-nav]').forEach(b => {
       const on = b.dataset.nav === ui.view;
@@ -1783,6 +1827,23 @@
     </div><span class="subbar-note hand">${notes[ui.calSub] || ''}</span></div>`;
     const body = ui.calSub === 'year' ? yearHtml() : ui.calSub === 'week' ? weekHtml() : ui.calSub === 'day' ? dayHtml() : monthHtml();
     el.innerHTML = seg + body;
+    if (ui.calSub === 'week') {
+      const key = startOfWeekMon(ui.weekAnchor) + '|' + window.innerWidth;
+      if (key !== lastWeekKey) { lastWeekKey = key; centerWeekOnToday(); }
+    } else {
+      lastWeekKey = '';
+    }
+  }
+  // 주간 7열 가로 스크롤이 있을 때 이번 주 '오늘' 컬럼이 가운데에 오도록 맞춘다
+  function centerWeekOnToday() {
+    const sc = $('#view-calendar .week-scroll'); if (!sc) return;
+    if (sc.scrollWidth <= sc.clientWidth + 2) return;
+    const idx = daysBetween(startOfWeekMon(ui.weekAnchor), todayStr());
+    if (idx < 0 || idx > 6) { sc.scrollLeft = 0; return; }
+    const col = sc.querySelectorAll('.wcol')[idx]; if (!col) return;
+    const sr = sc.getBoundingClientRect(), cr = col.getBoundingClientRect();
+    const rel = cr.left - sr.left + sc.scrollLeft;
+    sc.scrollLeft = Math.max(0, rel - (sc.clientWidth - cr.width) / 2);
   }
 
   // ───────────────────────── events ─────────────────────────
@@ -1801,6 +1862,11 @@
       case 'year-prev': ui.year -= 1; render(); break;
       case 'year-next': ui.year += 1; render(); break;
       case 'year-today': ui.year = new Date().getFullYear(); render(); break;
+      case 'year-month': {
+        const t = new Date();
+        ui.calMonth = { y: ui.year, m: ui.year === t.getFullYear() ? t.getMonth() : 0 };
+        ui.calSub = 'month'; syncHash(); render(); scrollTop(); break;
+      }
       case 'open-month': ui.calMonth = { y: ui.year, m: Number(ds.m) }; ui.calSub = 'month'; syncHash(); render(); scrollTop(); break;
       case 'open-day': openDate(ds.date); break;
       case 'week-prev': ui.weekAnchor = addDaysStr(ui.weekAnchor, -7); render(); break;

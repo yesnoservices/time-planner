@@ -4,7 +4,7 @@
    - 페이지 이동: 네트워크 우선 → 실패 시 캐시된 index.html
    - 정적 자산: 캐시 우선 → 백그라운드에서 조용히 갱신 (stale-while-revalidate)
    ══════════════════════════════════════════════════════════════ */
-const CACHE_NAME = 'time-planner-shell-v2.0.0';
+const CACHE_NAME = 'time-planner-shell-v2.1.0';
 const SHELL = [
   './',
   './index.html',
