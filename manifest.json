@@ -1,7 +1,7 @@
 {
   "name": "yesno planner",
   "short_name": "yesno planner",
-  "description": "캘린더 · 행동 습관 · 타임박스 · 시간 레포트 · 목표 관리까지 담은 블랙 앤 화이트 yesno planner PWA.",
+  "description": "캘린더 · 행동 습관 · 일간 실행 타임라인 · 시간 레포트 · 목표 관리까지 담은 블랙 앤 화이트 yesno planner PWA.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -46,9 +46,9 @@
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "타임박스",
-      "short_name": "타임박스",
-      "url": "./index.html#timebox",
+      "name": "실행 타임라인",
+      "short_name": "타임라인",
+      "url": "./index.html#calendar/day",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     }
   ]

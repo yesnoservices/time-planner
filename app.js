@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.5.0 — app.js
+   yesno planner v2.6.0 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
    (상태 · 계산 · 렌더링 · 이벤트 · 15분 단위 기록 시간/지속 시간 · 타임블록 연동)
    v2.4.1: 새로고침·업데이트 후 설정 화면의 동기화 설정(URL·Anon Key·동기화 코드)이
@@ -7,6 +7,10 @@
    v2.5.0: 일간 탭 — 상단 '오늘의 할 일 (To-Do)' 카드 신설(체크 시 진행률 바 ·
            실행 타임블록 연동) · 왼쪽 '시간별 메모 · 감상'에서 타임블록 중복 제거
            (hBlocks 렌더 제거, 순수 메모·감상·사진만) · state.dayTodos + tombstones.dayTodos 동기화 호환
+   v2.6.0: 일간 탭 — 계획(Plan) 컬럼·'계획 → 실행 가져오기' 버튼 제거(plan 데이터는 유지),
+           '오늘 메모' + 시간별 실행 블록을 하나의 '실행 타임라인' 카드로 통합 ·
+           타임블록에 memo·photoId 추가(모달 메모/사진 첨부 · 카드에 메모 요약·썸네일·라이트박스) ·
+           To-Do '⏱️ 실행 기록' 모달에서도 자주 쓰는 블록(템플릿) 칩 불러오기
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -14,7 +18,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.5.0';
+  const APP_VERSION = '2.6.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -266,10 +270,15 @@
         createdAt: e.createdAt || 0, updatedAt: e.updatedAt || 0
       };
     });
+    // v2.6.0 — 타임블록에도 메모(memo)와 사진(photoId, state.photos 연동)을 보존한다.
+    // 구버전 블록에는 두 필드가 없으므로 빈 메모·사진 없음으로 자연스럽게 보완한다.
     s.blocks = s.blocks.filter(b => b && b.id && b.date).map(b => ({
       id: String(b.id), date: String(b.date), kind: b.kind === 'plan' ? 'plan' : 'actual', title: String(b.title || ''),
       start: /^\d{1,2}:\d{2}$/.test(b.start || '') ? b.start : '09:00', end: /^\d{1,2}:\d{2}$/.test(b.end || '') ? b.end : '10:00',
-      categoryId: b.categoryId ? String(b.categoryId) : '', createdAt: b.createdAt || 0, updatedAt: b.updatedAt || 0
+      categoryId: b.categoryId ? String(b.categoryId) : '',
+      memo: String(b.memo != null ? b.memo : (b.note != null ? b.note : '')),
+      photoId: b.photoId ? String(b.photoId) : null,
+      createdAt: b.createdAt || 0, updatedAt: b.updatedAt || 0
     }));
     s.blockTemplates = (Array.isArray(s.blockTemplates) ? s.blockTemplates : []).filter(t => t && t.id && String(t.title || '').trim()).map(t => ({
       id: String(t.id), title: String(t.title || '').trim(), kind: t.kind === 'plan' ? 'plan' : 'actual',
@@ -356,7 +365,7 @@
       if (!r || !r.date) return;
       const hour = r.start ? Number(String(r.start).slice(0, 2)) : null;
       s.entries.push({ id: String(r.id || uid('ent')), date: r.date, hour: (hour != null && isFinite(hour)) ? hour : null, title: String(r.title || '기록'), memo: String(r.memo || ''), done: true, photoId: null, createdAt: r.createdAt || ts, updatedAt: ts });
-      if (r.start && r.end) s.blocks.push({ id: 'blk_' + String(r.id || uid('blk')), date: r.date, kind: 'actual', title: String(r.title || '기록'), start: r.start, end: r.end, categoryId: catIds.has(r.categoryId) ? r.categoryId : firstCat, createdAt: r.createdAt || ts, updatedAt: ts });
+      if (r.start && r.end) s.blocks.push({ id: 'blk_' + String(r.id || uid('blk')), date: r.date, kind: 'actual', title: String(r.title || '기록'), start: r.start, end: r.end, categoryId: catIds.has(r.categoryId) ? r.categoryId : firstCat, memo: String(r.memo || ''), photoId: null, createdAt: r.createdAt || ts, updatedAt: ts });
     });
     (Array.isArray(v1.todos) ? v1.todos : []).forEach(t => {
       if (!t) return;
@@ -617,17 +626,26 @@
   function photoGalleryItems(photoId, date) {
     const seen = new Set();
     const items = [];
-    const pushEntry = e => {
-      if (!e || !e.photoId || seen.has(e.photoId)) return;
-      const p = state.photos[e.photoId];
+    // v2.6.0: 기록(entries)뿐 아니라 타임블록(blocks)에 붙인 사진도 같은 날짜 갤러리에 모은다.
+    const refs = [];
+    state.entries.forEach(e => {
+      if (!e || !e.photoId) return;
+      refs.push({ id: e.photoId, date: e.date, title: e.title || '', memo: e.memo || '', min: entryStartMin(e) });
+    });
+    state.blocks.forEach(b => {
+      if (!b || !b.photoId) return;
+      refs.push({ id: b.photoId, date: b.date, title: b.title || '', memo: b.memo || '', min: blockStartMin(b) });
+    });
+    refs.sort((a, b) => String(a.date).localeCompare(String(b.date)) || ((a.min == null ? 99999 : a.min) - (b.min == null ? 99999 : b.min)));
+    const pushRef = r => {
+      if (!r || !r.id || seen.has(r.id)) return;
+      if (date && r.date !== date) return;
+      const p = state.photos[r.id];
       if (!p) return;
-      seen.add(e.photoId);
-      items.push({ id: e.photoId, dataUrl: p.dataUrl, date: e.date, title: e.title || '', memo: e.memo || '' });
+      seen.add(r.id);
+      items.push({ id: r.id, dataUrl: p.dataUrl, date: r.date, title: r.title, memo: r.memo });
     };
-    const sorted = state.entries.slice().sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)) || sortEntriesByTime(a, b));
-    if (date) sorted.filter(e => e.date === date).forEach(pushEntry);
-    else sorted.forEach(pushEntry);
+    refs.forEach(pushRef);
     // 아직 저장되지 않은 새 사진(모달 미리보기)도 목록에 포함
     if (photoId && !seen.has(photoId) && state.photos[photoId]) {
       items.push({ id: photoId, dataUrl: state.photos[photoId].dataUrl, date: date || '', title: '', memo: '' });
@@ -724,7 +742,7 @@
     e.stopPropagation();
     const opts = { date: el.dataset.photoDate || '' };
     if (el.hasAttribute('data-photo-preview')) {
-      const form = el.closest('form[data-form="entry"]');
+      const form = el.closest('form[data-form="entry"], form[data-form="block"]');
       if (form) {
         const ti = form.querySelector('[name="title"]');
         const me = form.querySelector('[name="memo"]');
@@ -982,11 +1000,26 @@
     if (e <= s) return null;
     return { top: (s - rangeStart * 60) / 60 * hourPx, height: Math.max(14, (e - s) / 60 * hourPx) };
   }
+  // v2.6.0: 타임블록 카드에 메모 요약과 사진 썸네일(라이트박스)을 표시한다. 블록 높이에 맞춰 내용을 단계적으로 보여 준다.
   function tblockHtml(b, top, height) {
     const sh = shadeOfCatId(b.categoryId);
-    return `<div class="tblock ${b.kind === 'plan' ? 'plan' : 'actual'} shade-${sh}" data-id="${b.id}" style="top:${top.toFixed(1)}px;height:${height.toFixed(1)}px" tabindex="0" role="button" aria-label="${esc(b.title || '블록')} ${b.start}부터 ${b.end}">
-      <span class="tb-title">${esc(b.title || '제목 없음')}</span>
-      ${height >= 31 ? `<span class="tb-time">${b.start}–${b.end}</span>` : ''}
+    const photo = b.photoId && state.photos[b.photoId] ? state.photos[b.photoId] : null;
+    const memo = String(b.memo || '').trim();
+    const h = height;
+    const showTime = h >= 31;
+    const showMemoLine = !!memo && h >= 48;
+    const inlineMemo = !!memo && h >= 22 && !showMemoLine;
+    const photoSize = h >= 76 ? 44 : (h >= 44 ? 28 : (h >= 22 ? 14 : 0));
+    const photoHtml = photo && photoSize
+      ? `<img class="tb-photo${photoSize < 20 ? ' tb-photo-mini' : ''} photo-thumb" src="${photo.dataUrl}" alt="${esc(b.title || '실행 블록')} 사진" loading="lazy" data-photo-open="${b.photoId}" data-photo-date="${esc(b.date)}" title="사진 크게 보기">`
+      : '';
+    return `<div class="tblock ${b.kind === 'plan' ? 'plan' : 'actual'} shade-${sh}" data-id="${b.id}" style="top:${top.toFixed(1)}px;height:${h.toFixed(1)}px" tabindex="0" role="button" aria-label="${esc(b.title || '블록')} ${b.start}부터 ${b.end}${memo ? ' · 메모 있음' : ''}${photo ? ' · 사진 있음' : ''}">
+      <span class="tb-main">
+        <span class="tb-title">${esc(b.title || '제목 없음')}${inlineMemo ? `<span class="tb-memo-inline hand"> · ${esc(memo)}</span>` : ''}</span>
+        ${showTime ? `<span class="tb-time">${b.start}–${b.end}</span>` : ''}
+        ${showMemoLine ? `<span class="tb-memo hand">${esc(memo)}</span>` : ''}
+      </span>
+      ${photoHtml}
       <span class="tb-resize" aria-hidden="true"></span>
     </div>`;
   }
@@ -994,52 +1027,60 @@
   function getDayHourPx() { return window.innerWidth <= 560 ? 30 : (window.innerWidth <= 960 ? 38 : 44); }
   function getTbHourPx() { return window.innerWidth <= 560 ? 26 : (window.innerWidth <= 960 ? 30 : 36); }
 
-  // v2.5.0 — 일간 오른쪽 패널: 계획(Plan) vs 실행(Actual) 직관 비교 타임박스 (기존 타임박스 탭 통합)
-  function dayTbPanelHtml(ds, bs, hourPx) {
-    const plan = bs.filter(b => b.kind === 'plan');
-    const actual = bs.filter(b => b.kind === 'actual');
-    return `<div class="card day-tl" data-day-tb-panel data-date="${ds}">
+  // v2.6.0 — 일간 실행 타임라인 상단 '오늘 메모': 기존 entries(시간별 메모·감상·사진)를 그대로 보존해 표시·편집한다.
+  function dayMemoHtml(ds, es) {
+    const list = es.slice().sort(sortEntriesByTime);
+    const rows = list.map(e => entryRowHtml(e)).join('');
+    return `<div class="day-memo" data-day-memo data-date="${ds}">
+      <div class="day-memo-head">
+        <div class="day-memo-title"><span class="day-memo-name">오늘 메모</span><span class="hand day-memo-note">시간별 메모 · 감상 · 사진</span></div>
+        <button type="button" class="btn sm day-memo-add" data-action="add-entry" data-date="${ds}" data-hour="">${I.plus} 메모</button>
+      </div>
+      <div class="day-memo-list" data-day-memo-list>${rows || '<span class="day-memo-empty hand">오늘의 메모나 감상을 남겨 보세요</span>'}</div>
+    </div>`;
+  }
+
+  // v2.6.0 — 일간 탭 단일 '실행 타임라인' 카드: 상단 오늘 메모 + 아래 시간별 실행(actual) 블록 타임라인.
+  // 계획(Plan) 블록은 일간 UI에서 제거하지만 state.blocks의 plan 데이터·주간/검색/동기화 호환은 그대로 유지한다.
+  function dayTimelineHtml(ds, es, actual, hourPx) {
+    const labels = [];
+    for (let h = 0; h <= 24; h++) labels.push(`<span class="tb-hour" style="top:${(h * hourPx).toFixed(1)}px">${pad2(h)}:00</span>`);
+    const total = actual.reduce((t, b) => t + durationMin(b.start, b.end), 0);
+    const bl = actual.map(b => { const g = blockGeom(b, 0, 24, hourPx); if (!g) return ''; return tblockHtml(b, g.top, g.height); }).join('');
+    return `<div class="card day-tl day-timeline" data-day-timeline data-date="${ds}">
       <div class="card-head day-tl-head">
-        <div class="todo-head-title"><h2>계획 vs 실행</h2><span class="card-note hand">타임박스</span></div>
+        <div class="todo-head-title"><h2>실행 타임라인</h2><span class="card-note hand">메모 · 사진 · 실행 블록</span></div>
         <div class="day-tl-tools">
-          <button type="button" class="btn sm" data-action="import-plan-to-actual">${I.refresh} 계획 → 실행 가져오기</button>
           <button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>
+          <button type="button" class="btn sm" data-action="add-block" data-date="${ds}" data-kind="actual">${I.plus} 타임블록</button>
         </div>
       </div>
-      <div class="tb-grid day-tb-grid">${timeboxColHtml(ds, 'plan', plan, hourPx, true)}${timeboxColHtml(ds, 'actual', actual, hourPx, true)}</div>
+      ${dayMemoHtml(ds, es)}
+      <div class="tb-col day-tl-col" data-kind="actual">
+        <div class="tb-head day-tl-subhead">
+          <div class="tb-head-title"><span class="tb-kind">실행</span><span class="tb-kind-en">TIMELINE</span></div>
+          <span class="tb-total">${formatDuration(total)}</span>
+        </div>
+        <div class="tb-wrap" style="--hour-h:${hourPx}px">
+          <div class="tb-ruler" aria-hidden="true">${labels.join('')}</div>
+          <div class="tb-track" data-track-date="${ds}" data-track-kind="actual" data-range-start="0" data-range-end="24" data-hour-px="${hourPx}">
+            ${bl}${actual.length ? '' : '<div class="tb-empty-hint">빈 곳을 클릭하거나 드래그해 실행 블록을 추가해 보세요</div>'}
+          </div>
+        </div>
+      </div>
     </div>`;
   }
 
   function dayHtml() {
-    const ds = ui.date; const d = fromDateStr(ds); const today = todayStr();
+    const ds = ui.date; const d = fromDateStr(ds);
     const es = entriesOn(ds), bs = blocksOn(ds);
-    const tbHourPx = getTbHourPx();
+    const actual = bs.filter(b => b.kind === 'actual');
     const todoStat = todoStats(todosOn(ds));
-    const planMin = bs.filter(b => b.kind === 'plan').reduce((t, b) => t + durationMin(b.start, b.end), 0);
-    const actMin = bs.filter(b => b.kind === 'actual').reduce((t, b) => t + durationMin(b.start, b.end), 0);
-    // v2.5.0: 왼쪽 '시간별 메모 · 감상'은 순수 기록(entry)만 표시한다.
-    // 타임블록(plan/actual)은 오른쪽 '계획 vs 실행 타임박스'가 전담하므로 여기서는 중복 렌더하지 않는다.
-    const rows = [];
-    for (let h = 6; h <= 24; h++) {
-      const hEntries = es.filter(e => { const sm = entryStartMin(e); return sm != null && sm >= ENTRY_DAY_START_MIN && Math.floor(sm / 60) === h; });
-      rows.push(`<div class="hour-row ${hEntries.length ? 'has-items' : ''}" data-hour="${h}">
-        <span class="hour-label">${pad2(h)}:00</span>
-        <div class="hour-items">${hEntries.map(e => entryRowHtml(e)).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="${h}" aria-label="${h}시 항목 추가">＋</button></div>
-      </div>`);
-    }
-    const untimed = es.filter(e => { const sm = entryStartMin(e); return sm == null || sm < ENTRY_DAY_START_MIN; });
-    const untimedHtml = `<div class="hour-row untimed"><span class="hour-label">메모</span><div class="hour-items">${untimed.map(e => entryRowHtml(e)).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="" aria-label="시간 미지정 항목 추가">＋</button></div></div>`;
+    const actMin = actual.reduce((t, b) => t + durationMin(b.start, b.end), 0);
     return pageHead('CALENDAR · DAY', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('day-prev', 'day-today', 'day-next'))
-      + `<div class="month-legend day-legend"><span>할 일 <b>${todoStat.done} / ${todoStat.total}</b></span><span>계획 <b>${formatDuration(planMin)}</b></span><span>실행 <b>${formatDuration(actMin)}</b></span></div>`
+      + `<div class="month-legend day-legend"><span>할 일 <b>${todoStat.done} / ${todoStat.total}</b></span><span>실행 <b>${formatDuration(actMin)}</b></span><span>메모/기록 <b>${es.length}개</b></span></div>`
       + todoCardHtml(ds)
-      + `<div class="day-grid">
-          <div class="card day-list">
-            <div class="card-head"><h2>시간별 메모 · 감상</h2><span class="hand card-note">06 — 24</span></div>
-            ${untimedHtml}
-            <div class="hour-rows">${rows.join('')}</div>
-          </div>
-          ${dayTbPanelHtml(ds, bs, tbHourPx)}
-        </div>`;
+      + dayTimelineHtml(ds, es, actual, getTbHourPx());
   }
 
   // ───────────────────────── actions view ─────────────────────────
@@ -1177,30 +1218,6 @@
     el.innerHTML = pageHead('ACTIONS & HABITS', `행동 &amp; 습관`, '') + seg + body;
   }
 
-  // ───────────────────────── plan vs actual columns (v2.5.0: 일간 탭 오른쪽 패널에 통합) ─────────────────────────
-  function timeboxColHtml(date, kind, blocks, hourPx, nested) {
-    const labels = [];
-    for (let h = 0; h <= 24; h++) labels.push(`<span class="tb-hour" style="top:${(h * hourPx).toFixed(1)}px">${pad2(h)}:00</span>`);
-    const total = blocks.reduce((t, b) => t + durationMin(b.start, b.end), 0);
-    const bl = blocks.map(b => {
-      const g = blockGeom(b, 0, 24, hourPx); if (!g) return '';
-      return tblockHtml(b, g.top, g.height);
-    }).join('');
-    return `<div class="${nested ? 'tb-panel' : 'card'} tb-col" data-kind="${kind}">
-      <div class="tb-head">
-        <div class="tb-head-title"><span class="tb-kind">${kind === 'plan' ? '계획' : '실행'}</span><span class="tb-kind-en">${kind === 'plan' ? 'PLAN' : 'ACTUAL'}</span></div>
-        <span class="tb-total">${formatDuration(total)}</span>
-        <button type="button" class="btn sm" data-action="add-block" data-date="${date}" data-kind="${kind}">＋ 추가</button>
-      </div>
-      <div class="tb-wrap" style="--hour-h:${hourPx}px">
-        <div class="tb-ruler" aria-hidden="true">${labels.join('')}</div>
-        <div class="tb-track" data-track-date="${date}" data-track-kind="${kind}" data-range-start="0" data-range-end="24" data-hour-px="${hourPx}">
-          ${bl}${blocks.length ? '' : '<div class="tb-empty-hint">빈 곳을 클릭하거나 드래그해<br>블록을 추가해 보세요</div>'}
-        </div>
-      </div>
-    </div>`;
-  }
-
   // ───────────────────────── report view ─────────────────────────
   function reportRange() {
     const anchor = ui.reportAnchor || todayStr();
@@ -1275,8 +1292,8 @@
     const res = [];
     state.blocks.forEach(b => {
       const cat = catOf(b.categoryId);
-      if ((b.title + ' ' + cat.name).toLowerCase().includes(q)) {
-        res.push({ kind: 'block', id: b.id, date: b.date, title: b.title || '제목 없음', dateLabel: fmtMD(b.date), meta: `${b.kind === 'plan' ? '계획' : '실행'} · ${cat.name} · ${b.start}–${b.end}` });
+      if ((b.title + ' ' + cat.name + ' ' + (b.memo || '')).toLowerCase().includes(q)) {
+        res.push({ kind: 'block', id: b.id, date: b.date, title: b.title || '제목 없음', dateLabel: fmtMD(b.date), meta: `${b.kind === 'plan' ? '계획' : '실행'} · ${cat.name} · ${b.start}–${b.end}${b.memo ? ' · ' + b.memo : ''}` });
       }
     });
     state.entries.forEach(e => {
@@ -1309,7 +1326,7 @@
     const catRows = rep.cats.length ? rep.cats.map(({ cat, min }) => {
       const pct = Math.round(min / total * 100);
       return `<div class="cat-row"><span class="sw" style="background:var(--sh${clampShade(cat.shade)})"></span><span class="cat-name">${esc(cat.name)}</span><span class="cat-bar"><i style="width:${pct}%"></i></span><span class="cat-time">${formatDuration(min)}</span><span class="cat-pct">${pct}%</span></div>`;
-    }).join('') : `<p class="sr-empty">이 기간에는 실행(Actual) 타임블록이 없어요. 일간 탭의 ‘계획 vs 실행 타임박스’에서 블록을 추가해 보세요.</p>`;
+    }).join('') : `<p class="sr-empty">이 기간에는 실행(Actual) 타임블록이 없어요. 일간 탭의 ‘실행 타임라인’에서 블록을 추가해 보세요.</p>`;
     const hbars = rep.hourMin.map((v, h) => {
       const pct = v > 0 ? Math.max(3, v / maxHour * 100) : 0;
       const isPeak = v > 0 && v === maxHour;
@@ -1515,7 +1532,7 @@
         <section class="card set-card tpl-manage-card">
           <div class="card-head"><div><p class="eyebrow">TEMPLATES</p><h2>자주 쓰는 블록 템플릿</h2></div><span class="hand card-note">저장 ${state.blockTemplates.length}개</span></div>
           <div data-tpl-manage>${templateManageRowsHtml()}</div>
-          <p class="data-note">타임블록 추가·수정 모달에서 <b>★ 자주 쓰는 블록으로 저장</b>을 누르면 여기에 모여요. 일간 탭 상단의 <b>템플릿 불러오기</b>에서 여러 개를 골라 보고 있는 날짜에 한 번에 추가할 수 있어요.</p>
+          <p class="data-note">타임블록 추가·수정 모달(할 일의 <b>⏱️ 실행 기록</b> 모달 포함)에서 <b>★ 자주 쓰는 블록으로 저장</b>을 누르면 여기에 모여요. 일간 탭 <b>실행 타임라인</b> 카드의 <b>템플릿 불러오기</b>에서 여러 개를 골라 보고 있는 날짜에 한 번에 추가할 수 있어요.</p>
         </section>
 
         <section class="card set-card">
@@ -1710,7 +1727,8 @@
   }
   function applyBlockTemplate(id) {
     const t = state.blockTemplates.find(x => x.id === id); if (!t) return;
-    const form = $('#modal-root form[data-form="block"]'); if (!form) return;
+    // v2.6.0: 일반 타임블록 모달과 할 일 ⏱️ 실행 기록 모달 모두에서 템플릿 칩을 쓸 수 있다.
+    const form = $('#modal-root form[data-form="block"], #modal-root form[data-form="todo-record"]'); if (!form) return;
     const ti = form.querySelector('[name="title"]'); if (ti) ti.value = t.title;
     const radio = form.querySelector(`input[name="kind"][value="${t.kind === 'plan' ? 'plan' : 'actual'}"]`); if (radio) radio.checked = true;
     setSelectValue(form.querySelector('[name="start"]'), t.start);
@@ -1803,13 +1821,29 @@
     const catIds = new Set(state.categories.map(c => c.id));
     picks.forEach(t => {
       const ts = nowTs();
-      state.blocks.push({ id: uid('blk'), date, kind: t.kind === 'plan' ? 'plan' : 'actual', title: t.title, start: t.start, end: t.end, categoryId: catIds.has(t.categoryId) ? t.categoryId : (state.categories[0] ? state.categories[0].id : ''), createdAt: ts, updatedAt: ts });
+      state.blocks.push({ id: uid('blk'), date, kind: t.kind === 'plan' ? 'plan' : 'actual', title: t.title, start: t.start, end: t.end, categoryId: catIds.has(t.categoryId) ? t.categoryId : (state.categories[0] ? state.categories[0].id : ''), memo: '', photoId: null, createdAt: ts, updatedAt: ts });
     });
     const n = picks.length;
     tplSelected = new Set();
     closeModal();
     mutate();
     showToast(`템플릿 ${n}개를 ${fmtMD(date)}에 추가했어요`);
+  }
+
+  // v2.6.0 — 타임블록 모달 공용 사진 첨부 칸 (기록 모달과 같은 state.photos · 라이트박스 연동)
+  function blockPhotoFieldHtml(photoId, date) {
+    const ok = photoId && state.photos[photoId];
+    return `<div class="field"><span>사진 (로컬 이미지 · 썸네일)</span>
+          <div class="photo-box">
+            <img class="photo-preview${ok ? ' photo-thumb' : ''}" data-photo-preview src="${ok ? state.photos[photoId].dataUrl : ''}" ${ok ? '' : 'hidden'} alt="첨부 사진 미리보기" ${ok ? `data-photo-open="${photoId}" data-photo-date="${esc(date)}" title="사진 크게 보기"` : ''}>
+            <div class="photo-actions">
+              <input type="file" accept="image/*" data-change="block-photo" hidden>
+              <input type="hidden" name="photoId" value="${ok ? photoId : ''}">
+              <button type="button" class="btn sm" data-action="pick-photo">${I.photo} 사진 선택</button>
+              <button type="button" class="btn sm ghost" data-action="remove-photo" ${ok ? '' : 'hidden'}>빠기</button>
+            </div>
+          </div>
+        </div>`;
   }
 
   function openBlockModal(opts) {
@@ -1828,6 +1862,7 @@
           <div class="tpl-chips" data-block-tpl-chips>${blockTplChipsHtml()}</div>
         </div>
         <label class="field"><span>제목</span><input type="text" name="title" value="${esc(b ? b.title : '')}" placeholder="예: 로고 시안 작업" maxlength="60" required></label>
+        <label class="field"><span>메모 (감상 · 한 줄 기록)</span><textarea name="memo" rows="2" maxlength="300" placeholder="이 시간에 한 일이나 느낀 점">${esc(b ? (b.memo || '') : '')}</textarea></label>
         <div class="field"><span>구분 (계획 vs 실행)</span>
           <div class="kind-seg">
             <label><input type="radio" name="kind" value="plan" ${kind === 'plan' ? 'checked' : ''}><span>계획 (Plan)</span></label>
@@ -1839,6 +1874,7 @@
           <label class="field"><span>종료</span><select name="end">${timeOptions('end', end)}</select></label>
           <label class="field"><span>카테고리</span><select name="categoryId">${state.categories.map(c => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
         </div>
+        ${blockPhotoFieldHtml(b ? b.photoId : null, date)}
         <div class="tpl-save-row"><button type="button" class="btn ghost sm" data-action="save-block-template">★ 자주 쓰는 블록으로 저장</button></div>
         <div class="modal-actions">
           ${b ? `<button type="button" class="btn danger sm spacer" data-action="delete-block" data-id="${b.id}">${I.trash} 삭제</button>` : ''}
@@ -1849,13 +1885,16 @@
       </form>`);
   }
 
-  // ───────────────────────── 계획(Plan) → 실행(Actual) 가져오기·복사 (v2.4.1) ─────────────────────────
+  // ───────────────────────── 계획(Plan) → 실행(Actual) 복사 (v2.4.1) ─────────────────────────
+  // v2.6.0: 일간 탭의 계획(Plan) 컬럼·'계획 → 실행 가져오기' 버튼은 제거했지만,
+  //          주간 캘린더·검색에서 연 plan 블록 모달의 '실행으로 복사'와 plan 데이터 호환은 유지한다.
   function samePlanActual(a, date, title, start, end) {
     return a.kind === 'actual' && a.date === date && String(a.title || '') === String(title || '') && a.start === start && a.end === end;
   }
   function actualBlockFromPlan(p, ts, catIds) {
     return { id: uid('blk'), date: p.date, kind: 'actual', title: p.title, start: p.start, end: p.end,
-      categoryId: catIds.has(p.categoryId) ? p.categoryId : ((state.categories[0] && state.categories[0].id) || ''), createdAt: ts, updatedAt: ts };
+      categoryId: catIds.has(p.categoryId) ? p.categoryId : ((state.categories[0] && state.categories[0].id) || ''),
+      memo: String(p.memo || ''), photoId: p.photoId || null, createdAt: ts, updatedAt: ts };
   }
   function undoCreatedActualBlocks(created, msg) {
     const ids = new Set(created.map(b => b.id));
@@ -1866,29 +1905,6 @@
     state.dayTodos.forEach(t => { if (t.linkedBlockId && ids.has(t.linkedBlockId)) { t.linkedBlockId = null; t.updatedAt = ts; } });
     mutate();
     showToast(msg || '가져온 실행 블록을 되돌렸어요');
-  }
-  function importPlanToActual() {
-    const date = ui.date || todayStr();
-    const dateBlocks = blocksOn(date);
-    const plans = dateBlocks.filter(b => b.kind === 'plan');
-    if (!plans.length) { showToast('이 날짜에 가져올 계획(Plan) 블록이 없어요'); return; }
-    const catIds = new Set(state.categories.map(c => c.id));
-    const ts = nowTs();
-    const created = [];
-    let skipped = 0;
-    plans.forEach(p => {
-      const dup = dateBlocks.some(b => samePlanActual(b, p.date, p.title, p.start, p.end))
-        || created.some(b => b.title === p.title && b.start === p.start && b.end === p.end);
-      if (dup) { skipped++; return; }
-      const nb = actualBlockFromPlan(p, ts, catIds);
-      state.blocks.push(nb); created.push(nb);
-    });
-    if (!created.length) { showToast(`이미 같은 실행 블록이 있어요 (중복 ${skipped}개 건너뜀)`); return; }
-    mutate();
-    const msg = skipped
-      ? `계획 ${created.length}개를 실행으로 가져왔어요 (중복 ${skipped}개 건너뜀)`
-      : `계획 ${created.length}개를 실행으로 가져왔어요`;
-    showToast(msg, { actionLabel: '실행취소', onAction: () => undoCreatedActualBlocks(created) });
   }
   function copyBlockToActual(id) {
     const b = state.blocks.find(x => x.id === id); if (!b) return;
@@ -1959,7 +1975,7 @@
       Object.assign(b, { date: item.date, kind: 'actual', title: item.title, start, end, categoryId: cat, updatedAt: ts });
     } else {
       const bid = uid('blk');
-      state.blocks.push({ id: bid, date: item.date, kind: 'actual', title: item.title, start, end, categoryId: cat, createdAt: ts, updatedAt: ts });
+      state.blocks.push({ id: bid, date: item.date, kind: 'actual', title: item.title, start, end, categoryId: cat, memo: '', photoId: null, createdAt: ts, updatedAt: ts });
       item.linkedBlockId = bid;
     }
   }
@@ -2005,7 +2021,7 @@
     const ts = nowTs();
     const catIds = new Set(state.categories.map(c => c.id));
     const categoryId = catIds.has(t.categoryId) ? t.categoryId : ((state.categories[0] && state.categories[0].id) || '');
-    const blk = { id: uid('blk'), date: t.date, kind: 'actual', title: t.title, start: r.start, end: r.end, categoryId, createdAt: ts, updatedAt: ts };
+    const blk = { id: uid('blk'), date: t.date, kind: 'actual', title: t.title, start: r.start, end: r.end, categoryId, memo: '', photoId: null, createdAt: ts, updatedAt: ts };
     state.blocks.push(blk);
     t.linkedBlockId = blk.id;
     if (!t.done) t.done = true;
@@ -2043,15 +2059,21 @@
     const blk = todoBlockOf(t);
     const r = blk ? { start: blk.start, end: blk.end } : todoBlockRange(t);
     const catId = blk ? blk.categoryId : (t.categoryId || (state.categories[0] && state.categories[0].id) || '');
+    const tplChips = blockTplChipsHtml();
     openModal(`<div class="modal-head"><h3>실행 타임블록 기록</h3><button type="button" class="icon-btn sm" data-action="modal-close" aria-label="닫기">${I.x}</button></div>
       <form class="modal-form" data-form="todo-record" data-id="${t.id}" data-date="${t.date}" autocomplete="off">
         <p class="page-sub" style="margin-top:-8px">${fmtKoLong(t.date)} · 완료 체크와 함께 실행(Actual) 타임블록을 남겨요.</p>
+        <div class="field tpl-field"><span>자주 쓰는 블록 (누르면 채워져요)</span>
+          <div class="tpl-chips" data-block-tpl-chips>${tplChips}</div>
+        </div>
         <label class="field"><span>할 일 (블록 제목)</span><input type="text" name="title" value="${esc(t.title)}" maxlength="60" required></label>
+        <label class="field"><span>메모 (감상 · 한 줄 기록)</span><textarea name="memo" rows="2" maxlength="300" placeholder="이 시간에 한 일이나 느낀 점">${esc(blk ? (blk.memo || '') : '')}</textarea></label>
         <div class="field-row three">
           <label class="field"><span>시작</span><select name="start">${timeOptions('start', r.start)}</select></label>
           <label class="field"><span>종료</span><select name="end">${timeOptions('end', r.end)}</select></label>
           <label class="field"><span>카테고리</span><select name="categoryId">${state.categories.map(c => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
         </div>
+        ${blockPhotoFieldHtml(blk ? blk.photoId : null, t.date)}
         <div class="modal-actions">
           <button type="button" class="btn ghost" data-action="modal-close">취소</button>
           <button type="submit" class="btn primary">${blk ? '실행 블록 수정' : '실행 블록 기록'}</button>
@@ -2104,11 +2126,15 @@
     state.tombstones.blocks[id] = ts;
     const linkedEntries = state.entries.filter(e => e.linkedBlockId === id);
     linkedEntries.forEach(e => { e.linkedBlockId = null; e.updatedAt = ts; });
+    // v2.6.0: 이 실행 블록에 연결된 할 일(To-Do)의 연결도 함께 해제한다.
+    const linkedTodos = state.dayTodos.filter(t => t.linkedBlockId === id);
+    linkedTodos.forEach(t => { t.linkedBlockId = null; t.updatedAt = ts; });
     closeModal(); mutate();
     showToast('타임블록을 삭제했어요', { actionLabel: '실행취소', onAction: () => {
       if (prevTomb) state.tombstones.blocks[id] = prevTomb; else delete state.tombstones.blocks[id];
       item.updatedAt = nowTs(); state.blocks.push(item);
       linkedEntries.forEach(e => { e.linkedBlockId = id; e.updatedAt = nowTs(); });
+      linkedTodos.forEach(t => { t.linkedBlockId = id; t.updatedAt = nowTs(); });
       mutate(); showToast('되돌렸어요');
     } });
   }
@@ -2238,21 +2264,22 @@
       reader.readAsDataURL(file);
     });
   }
-  async function handleEntryPhoto(file) {
+  // v2.6.0: 기록 모달과 타임블록(할 일 실행 기록 포함) 모달이 같은 사진 첨부 로직을 쓴다 — 첨부한 폼 안에서만 갱신한다.
+  async function handleFormPhoto(file, inputEl) {
     if (!file) return;
+    const form = (inputEl && inputEl.closest && inputEl.closest('form')) || $('#modal-root form[data-form="entry"], #modal-root form[data-form="block"], #modal-root form[data-form="todo-record"]');
     try {
       const dataUrl = await compressImageFile(file);
       const ts = nowTs(); const id = uid('ph');
       state.photos[id] = { id, dataUrl, createdAt: ts, updatedAt: ts };
-      const pid = $('#modal-root input[name="photoId"]'); if (pid) pid.value = id;
-      const prev = $('#modal-root [data-photo-preview]'); if (prev) {
+      const pid = form && form.querySelector('input[name="photoId"]'); if (pid) pid.value = id;
+      const prev = form && form.querySelector('[data-photo-preview]'); if (prev) {
         prev.src = dataUrl; prev.hidden = false; prev.classList.add('photo-thumb');
         prev.dataset.photoOpen = id;
-        const form = prev.closest('form[data-form="entry"]');
         prev.dataset.photoDate = (form && form.dataset.date) || '';
         prev.title = '사진 크게 보기';
       }
-      const rm = $('#modal-root [data-action="remove-photo"]'); if (rm) rm.hidden = false;
+      const rm = form && form.querySelector('[data-action="remove-photo"]'); if (rm) rm.hidden = false;
       mutate();
       showToast('사진을 첨부했어요 — 저장을 누르면 기록에 붙어요');
     } catch (err) { showToast(String((err && err.message) || err)); }
@@ -2397,6 +2424,8 @@
   }
   function onTrackPointerDown(e) {
     if (e.button !== undefined && e.button !== 0) return;
+    // v2.6.0: 블록 카드의 사진 썸네일 클릭은 드래그·블록 클릭으로 삼지 않고 라이트박스만 열게 한다.
+    if (e.target && e.target.closest && e.target.closest('[data-photo-open]')) return;
     const track = e.currentTarget;
     const rect = track.getBoundingClientRect();
     const rangeStart = Number(track.dataset.rangeStart || 0), rangeEnd = Number(track.dataset.rangeEnd || 24);
@@ -2597,7 +2626,6 @@
       case 'open-entry': openEntryModal({ id: ds.id }); break;      case 'add-entry': openEntryModal({ date: ds.date, hour: ds.hour === '' || ds.hour == null ? null : Number(ds.hour) }); break;
       case 'add-block': openBlockModal({ date: ds.date, kind: ds.kind || 'actual' }); break;
       case 'open-block': openBlockModal({ id: ds.id }); break;
-      case 'import-plan-to-actual': importPlanToActual(); break;
       case 'copy-block-to-actual': copyBlockToActual(ds.id); break;
       case 'save-block-template': saveBlockTemplateFromModal(); break;
       case 'apply-block-template': applyBlockTemplate(ds.id); break;
@@ -2658,10 +2686,11 @@
       case 'delete-entry': deleteEntryWithUndo(ds.id); break;
       case 'delete-block': deleteBlockWithUndo(ds.id); break;
       case 'delete-action': askDeleteAction(ds.id); break;
-      case 'pick-photo': { const inp = $('#entry-photo-input'); if (inp) inp.click(); break; }
+      case 'pick-photo': { const f = actEl.closest('form'); const inp = f && f.querySelector('input[type="file"]'); if (inp) inp.click(); break; }
       case 'remove-photo': {
-        const pid = $('#modal-root input[name="photoId"]'); if (pid) pid.value = '';
-        const prev = $('#modal-root [data-photo-preview]'); if (prev) { prev.hidden = true; prev.removeAttribute('src'); delete prev.dataset.photoOpen; prev.classList.remove('photo-thumb'); prev.removeAttribute('title'); }
+        const f = actEl.closest('form');
+        const pid = f && f.querySelector('input[name="photoId"]'); if (pid) pid.value = '';
+        const prev = f && f.querySelector('[data-photo-preview]'); if (prev) { prev.hidden = true; prev.removeAttribute('src'); delete prev.dataset.photoOpen; prev.classList.remove('photo-thumb'); prev.removeAttribute('title'); }
         actEl.hidden = true; break;
       }
       case 'lightbox-close': closeLightbox(); break;
@@ -2720,18 +2749,20 @@
       if (!t) { closeModal(); return; }
       const title = String(fd.get('title') || '').trim();
       if (!title) { showToast('블록 제목을 입력해 주세요'); return; }
+      const memo = String(fd.get('memo') || '').trim();
+      const photoId = String(fd.get('photoId') || '') || null;
       const start = String(fd.get('start') || '09:00'), end = String(fd.get('end') || '10:00');
       const categoryId = String(fd.get('categoryId') || '');
       if (toMin(end) <= toMin(start)) { showToast('종료 시간은 시작 시간보다 뒤여야 해요'); return; }
       const ts = nowTs();
       const existing = todoBlockOf(t);
       if (existing) {
-        Object.assign(existing, { date: t.date, kind: 'actual', title, start, end, categoryId, updatedAt: ts });
+        Object.assign(existing, { date: t.date, kind: 'actual', title, start, end, categoryId, memo, photoId, updatedAt: ts });
         if (!t.done) t.done = true;
         t.updatedAt = ts;
         mutate(); closeModal(); showToast('실행 타임블록을 수정했어요');
       } else {
-        const blk = { id: uid('blk'), date: t.date, kind: 'actual', title, start, end, categoryId, createdAt: ts, updatedAt: ts };
+        const blk = { id: uid('blk'), date: t.date, kind: 'actual', title, start, end, categoryId, memo, photoId, createdAt: ts, updatedAt: ts };
         state.blocks.push(blk);
         t.linkedBlockId = blk.id; t.done = true; t.updatedAt = ts;
         mutate(); closeModal();
@@ -2771,15 +2802,18 @@
       const id = form.dataset.id; const date = form.dataset.date;
       const title = String(fd.get('title') || '').trim();
       if (!title) { showToast('블록 제목을 입력해 주세요'); return; }
+      const memo = String(fd.get('memo') || '').trim();
+      const photoId = String(fd.get('photoId') || '') || null;
       const bk = fd.get('kind') === 'plan' ? 'plan' : 'actual';
       const start = String(fd.get('start') || '09:00'), end = String(fd.get('end') || '10:00');
       const categoryId = String(fd.get('categoryId') || '');
       if (toMin(end) <= toMin(start)) { showToast('종료 시간은 시작 시간보다 뒤여야 해요'); return; }
       if (id) {
         const b = state.blocks.find(x => x.id === id);
-        if (b) Object.assign(b, { title, kind: bk, start, end, categoryId, updatedAt: nowTs() });
+        if (b) Object.assign(b, { title, kind: bk, start, end, categoryId, memo, photoId, updatedAt: nowTs() });
       } else {
-        state.blocks.push({ id: uid('blk'), date, kind: bk, title, start, end, categoryId, createdAt: nowTs(), updatedAt: nowTs() });
+        const ts = nowTs();
+        state.blocks.push({ id: uid('blk'), date, kind: bk, title, start, end, categoryId, memo, photoId, createdAt: ts, updatedAt: ts });
       }
       mutate(); closeModal(); showToast(id ? '타임블록을 수정했어요' : '타임블록을 추가했어요');
     } else if (kind === 'action') {
@@ -2863,7 +2897,7 @@
       return;
     }
     if (ch === 'entry-link-cat') return;
-    if (ch === 'entry-photo') { handleEntryPhoto(el.files && el.files[0]); el.value = ''; return; }
+    if (ch === 'entry-photo' || ch === 'block-photo') { handleFormPhoto(el.files && el.files[0], el); el.value = ''; return; }
     if (ch === 'goal-slider') {
       const g = state.goals.find(x => x.id === el.dataset.id); if (!g) return;
       const v = clamp(Math.round(Number(el.value) || 0), 0, 100);
