@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.6.0 — app.js
+   yesno planner v2.6.1 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
    (상태 · 계산 · 렌더링 · 이벤트 · 15분 단위 기록 시간/지속 시간 · 타임블록 연동)
    v2.4.1: 새로고침·업데이트 후 설정 화면의 동기화 설정(URL·Anon Key·동기화 코드)이
@@ -11,6 +11,9 @@
            '오늘 메모' + 시간별 실행 블록을 하나의 '실행 타임라인' 카드로 통합 ·
            타임블록에 memo·photoId 추가(모달 메모/사진 첨부 · 카드에 메모 요약·썸네일·라이트박스) ·
            To-Do '⏱️ 실행 기록' 모달에서도 자주 쓰는 블록(템플릿) 칩 불러오기
+   v2.6.1: 기본 카테고리 '문화'(영화·음악·전시 등 영감 기록용 · cat-culture · 휴식·회복 · 톤 5)
+           추가 · normalizeState가 기존 상태(localStorage·Supabase·v1 이전·백업 가져오기)에
+           '문화'가 없고 삭제 tombstone에도 없으면 자동 보완(중복 추가 금지 · 기존 카테고리 유지)
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -18,7 +21,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.6.0';
+  const APP_VERSION = '2.6.1';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -194,6 +197,13 @@
   }
 
   // ───────────────────────── default data ─────────────────────────
+  // v2.6.1 — 기본 카테고리 '문화': 영화 · 음악 · 전시 등 영감 기록을 분류하는 카테고리.
+  // 기존 상태에도 normalizeState가 자동으로 보완한다.
+  const CULTURE_CATEGORY = { id: 'cat-culture', name: '문화', area: 'rest', shade: 5 };
+  function isCultureCategory(c) {
+    if (!c) return false;
+    return c.id === CULTURE_CATEGORY.id || c.id === 'culture' || String(c.name || '').trim() === CULTURE_CATEGORY.name;
+  }
   function defaultCategories(ts) {
     ts = ts || Date.now();
     const rows = [
@@ -201,6 +211,7 @@
       ['cat-work', '일반 업무', 'work', 1],
       ['cat-study', '자기계발·공부', 'learn', 2],
       ['cat-read', '독서', 'learn', 3],
+      [CULTURE_CATEGORY.id, CULTURE_CATEGORY.name, CULTURE_CATEGORY.area, CULTURE_CATEGORY.shade],
       ['cat-fit', '운동·건강', 'health', 4],
       ['cat-people', '관계·소통', 'people', 5],
       ['cat-rest', '휴식·산책', 'rest', 6],
@@ -257,6 +268,15 @@
       id: String(c.id), name: String(c.name || '이름 없음'), area: AREAS.some(a => a.id === c.area) ? c.area : 'work',
       shade: clampShade(c.shade), createdAt: c.createdAt || 0, updatedAt: c.updatedAt || 0
     }));
+    // v2.6.1 — 기본 카테고리 '문화' 자동 보완(기존 localStorage · Supabase 상태 · v1 이전 · 백업 가져오기 호환).
+    // 이미 '문화'(id cat-culture/culture 또는 이름 '문화')가 있으면 중복 추가하지 않고,
+    // 사용자가 삭제한 tombstone 기록(tombstones.categories)이 있으면 되살리지 않는다. 기존 카테고리의 순서·값은 그대로 둔다.
+    const rawCatTomb = (raw.tombstones && raw.tombstones.categories && typeof raw.tombstones.categories === 'object') ? raw.tombstones.categories : {};
+    const cultureDeleted = Number(rawCatTomb[CULTURE_CATEGORY.id]) > 0 || Number(rawCatTomb['culture']) > 0;
+    if (!s.categories.some(isCultureCategory) && !cultureDeleted) {
+      // updatedAt 0: 사용자가 고친 적 없는 기본 보완 항목이므로 다른 기기의 삭제 tombstone이 우선하도록 둔다.
+      s.categories.push({ id: CULTURE_CATEGORY.id, name: CULTURE_CATEGORY.name, area: CULTURE_CATEGORY.area, shade: CULTURE_CATEGORY.shade, createdAt: nowTs(), updatedAt: 0 });
+    }
     s.entries = s.entries.filter(e => e && e.id && e.date).map(e => {
       const startRaw = e.startMin != null && e.startMin !== '' && isFinite(Number(e.startMin)) ? Number(e.startMin) : null;
       const startMin = isQuarterMin(startRaw) ? startRaw : null;

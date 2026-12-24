@@ -11,6 +11,8 @@
      connect/disconnect/sync 외에는 saveCfg가 이 키를 지우지 않는다 (업데이트 새로고침에도 유지)
    - v2.5.0: 날짜별 할 일(dayTodos)과 tombstones.dayTodos도 상태 객체 그대로 보존·병합
    - v2.6.0: 타임블록의 memo·photoId, 실행 타임라인·To-Do 실행 기록 모달의 템플릿 칩도 상태 객체 그대로 보존·병합
+   - v2.6.1: 기본 카테고리 '문화'(cat-culture) — normalizeState가 기존 원격 상태에도 자동 보완하며,
+              사용자가 삭제한 tombstone(tombstones.categories)이 있으면 되살리지 않는다
    - 로컬 변경 시 디바운스 푸시(1.2s), 45초 폴링, 탭 복귀/온라인 전환 시 동기화
    ══════════════════════════════════════════════════════════════ */
 (function (global) {
