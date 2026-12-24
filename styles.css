@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.4.0 — styles.css
+   yesno planner v2.5.0 — styles.css
    블랙 앤 화이트(Black & White) yesno planner 디자인 시스템
    ══════════════════════════════════════════════════════════════ */
 
@@ -404,7 +404,44 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
 .wempty { font-size: 11px; color: var(--faint); text-align: center; padding: 14px 0; }
 
 /* ───────── CALENDAR: day ───────── */
-.day-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.day-legend { margin-bottom: 12px; gap: 18px; }
+.day-todo { padding: 16px 18px 12px; margin-bottom: 16px; }
+.todo-head { align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px 10px; }
+.todo-head-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.todo-badge {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink);
+  font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.todo-progress { position: relative; height: 7px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--line); overflow: hidden; margin-bottom: 12px; }
+.todo-bar { display: block; height: 100%; width: 0; background: var(--ink); border-radius: 999px; transition: width .25s ease; }
+.day-todo.all-done { border-color: var(--ink); }
+.day-todo.all-done .todo-badge { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.day-todo.all-done .todo-progress { border-color: var(--ink); }
+.todo-add { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.todo-add input[name="title"] { flex: 1; min-width: 0; }
+.todo-add .btn { height: 38px; white-space: nowrap; flex: none; }
+.todo-list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.todo-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; min-width: 0; }
+.todo-row + .todo-row { border-top: 1px solid var(--line); }
+.todo-check { width: 23px; height: 23px; }
+.todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.todo-title { text-align: left; font-size: 14px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; line-height: 1.35; padding: 0; }
+.todo-title:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.todo-row.done .todo-title { color: var(--muted); text-decoration: line-through; }
+.todo-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.todo-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; line-height: 1.5; white-space: nowrap; }
+.todo-chip .todo-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.todo-chip.todo-linked { color: var(--ink); border-color: var(--ink); }
+.todo-record { white-space: nowrap; flex: none; font-size: 11.5px; padding: 0 9px; height: 30px; }
+.todo-record.recorded { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.todo-row .icon-btn.sm { width: 28px; height: 28px; flex: none; }
+.todo-empty { display: flex; flex-direction: column; gap: 2px; padding: 12px 2px 6px; font-size: 12px; color: var(--muted); }
+.todo-empty .hand { font-size: 19px; color: var(--ink); line-height: 1.2; }
+.todo-done-toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.todo-done-toggle input { width: 18px; height: 18px; accent-color: var(--ink); }
+
+.day-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
 .day-list { padding: 16px 16px 10px; }
 .hour-row { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
 .hour-row:first-of-type { border-top: none; }
@@ -423,16 +460,15 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
 .entry-row.done .entry-title { color: var(--muted); text-decoration: line-through; }
 .entry-memo { font-size: 17px; line-height: 1.15; color: var(--muted); overflow-wrap: anywhere; }
 .entry-photo { width: 92px; height: 60px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); margin-top: 3px; }
-.hour-block {
-  display: flex; align-items: center; gap: 6px; text-align: left; padding: 4px 7px 4px 0; border-radius: 8px;
-  background: var(--block-bg); border: 1px solid var(--block-line); border-left: 3px solid var(--sh, var(--ink)); width: 100%; min-width: 0;
-}
-.hour-block.plan { background: transparent; border-style: dashed; }
-.hour-block:hover { background: var(--block-hover); }
-.hb-time { font-size: 10.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 5px; }
-.hb-title { font-size: 12px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.day-tl { padding: 16px 16px 14px; }
+.day-tl { padding: 16px 16px 14px; min-width: 0; }
+.day-tl-head { flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.day-tl-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.day-tl .day-tb-grid { gap: 10px; }
+.tb-panel { border: 1px solid var(--line); border-radius: 14px; padding: 10px 10px 6px; background: var(--surface-2); min-width: 0; }
+.tb-panel .tb-head { flex-wrap: wrap; gap: 4px 6px; }
+.tb-panel .tb-head .btn.sm { margin-left: auto; }
+.tb-panel .tb-total { margin-left: 0; }
 .tl { display: flex; position: relative; }
 .tl-ruler { position: relative; width: 44px; flex: none; height: calc(18 * var(--hour-h, 42px)); }
 .tl-hour { position: absolute; right: 7px; transform: translateY(-50%); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -857,7 +893,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
   display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
   background: var(--tabbar-bg); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 .bottom-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; border-radius: 12px; color: var(--muted); font-size: 10.5px; font-weight: 700; }
 .bottom-tabs button .ico { width: 22px; height: 22px; }
@@ -972,6 +1008,9 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--i
   .hour-label { width: 40px; }
   .day-list { padding: 12px 10px 6px; }
   .day-tl { padding: 12px 10px 10px; }
+  .day-todo { padding: 12px 12px 8px; margin-bottom: 12px; }
+  .todo-record { padding: 0 8px; font-size: 11px; }
+  .todo-row { gap: 6px; }
   .tl-ruler { width: 36px; }
   .tl-hour { font-size: 9px; right: 4px; }
   .act-card { padding: 12px 12px 6px; }

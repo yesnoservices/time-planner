@@ -1,9 +1,12 @@
 /* ══════════════════════════════════════════════════════════════
-   yesno planner v2.4.1 — app.js
+   yesno planner v2.5.0 — app.js
    블랙 앤 화이트 yesno planner · 바닐라 JS 단일 파일 앱
    (상태 · 계산 · 렌더링 · 이벤트 · 15분 단위 기록 시간/지속 시간 · 타임블록 연동)
    v2.4.1: 새로고침·업데이트 후 설정 화면의 동기화 설정(URL·Anon Key·동기화 코드)이
            첫 렌더부터 채워지도록 동기화 설정을 화면 렌더보다 먼저 복원한다
+   v2.5.0: 일간 탭 — 상단 '오늘의 할 일 (To-Do)' 카드 신설(체크 시 진행률 바 ·
+           실행 타임블록 연동) · 왼쪽 '시간별 메모 · 감상'에서 타임블록 중복 제거
+           (hBlocks 렌더 제거, 순수 메모·감상·사진만) · state.dayTodos + tombstones.dayTodos 동기화 호환
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -11,7 +14,7 @@
   // ───────────────────────── constants ─────────────────────────
   const STORAGE_KEY = 'time-planner-state-v2';
   const LEGACY_KEY = 'time-planner-state-v1';
-  const APP_VERSION = '2.4.1';
+  const APP_VERSION = '2.5.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
   const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -212,7 +215,7 @@
     ];
   }
   function emptyTombstones() {
-    return { categories: {}, entries: {}, blocks: {}, actions: {}, goals: {}, actionLogs: {}, photos: {}, blockTemplates: {} };
+    return { categories: {}, entries: {}, blocks: {}, actions: {}, goals: {}, actionLogs: {}, photos: {}, blockTemplates: {}, dayTodos: {} };
   }
   function freshState() {
     const ts = nowTs();
@@ -224,6 +227,7 @@
       entries: [],
       blocks: [],
       blockTemplates: [],
+      dayTodos: [],
       actions: defaultActions(ts),
       goals: [],
       actionLogs: {},
@@ -243,7 +247,7 @@
     if (!['light', 'dark', 'system'].includes(s.settings.theme)) s.settings.theme = 'light';
     if (!FONTS[s.settings.font]) s.settings.font = 'pretendard';
     s.settingsUpdatedAt = Number(s.settingsUpdatedAt) || Date.now();
-    ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(k => { if (!Array.isArray(s[k])) s[k] = base[k]; });
+    ['categories', 'entries', 'blocks', 'blockTemplates', 'dayTodos', 'actions', 'goals'].forEach(k => { if (!Array.isArray(s[k])) s[k] = base[k]; });
     if (!s.categories.length) s.categories = base.categories;
     s.categories = s.categories.filter(c => c && c.id).map(c => ({
       id: String(c.id), name: String(c.name || '이름 없음'), area: AREAS.some(a => a.id === c.area) ? c.area : 'work',
@@ -271,6 +275,15 @@
       id: String(t.id), title: String(t.title || '').trim(), kind: t.kind === 'plan' ? 'plan' : 'actual',
       start: /^\d{1,2}:\d{2}$/.test(t.start || '') ? t.start : '09:00', end: /^\d{1,2}:\d{2}$/.test(t.end || '') ? t.end : '10:00',
       categoryId: t.categoryId ? String(t.categoryId) : '', createdAt: t.createdAt || 0, updatedAt: t.updatedAt || 0
+    }));
+    // v2.5.0 — 날짜별 오늘의 할 일(To-Do) 목록
+    s.dayTodos = (Array.isArray(s.dayTodos) ? s.dayTodos : []).filter(t => t && t.id && t.date && String(t.title || '').trim()).map(t => ({
+      id: String(t.id), date: String(t.date), title: String(t.title || '').trim(), done: !!t.done,
+      categoryId: t.categoryId ? String(t.categoryId) : '',
+      estStart: /^\d{1,2}:\d{2}$/.test(t.estStart || '') ? t.estStart : '',
+      estMin: (isFinite(Number(t.estMin)) && Number(t.estMin) > 0) ? clamp(Math.round(Number(t.estMin)), 5, 1440) : 30,
+      linkedBlockId: t.linkedBlockId ? String(t.linkedBlockId) : null,
+      createdAt: t.createdAt || 0, updatedAt: t.updatedAt || 0
     }));
     s.actions = s.actions.filter(a => a && a.id).map(a => ({
       id: String(a.id), name: String(a.name || '행동'),
@@ -370,7 +383,6 @@
     actSub: 'today',
     actWeek: todayStr(),
     trackerMonth: { y: nowD.getFullYear(), m: nowD.getMonth() },
-    tbDate: todayStr(),
     reportPeriod: 'week',
     reportAnchor: todayStr(),
     reportQ: '',
@@ -413,12 +425,12 @@
   function contentSig(s) {
     return stableStr({
       settings: s.settings, su: s.settingsUpdatedAt || 0,
-      categories: s.categories, entries: s.entries, blocks: s.blocks, blockTemplates: s.blockTemplates, actions: s.actions, goals: s.goals,
+      categories: s.categories, entries: s.entries, blocks: s.blocks, blockTemplates: s.blockTemplates, dayTodos: s.dayTodos, actions: s.actions, goals: s.goals,
       actionLogs: s.actionLogs, photos: s.photos, tombstones: s.tombstones
     });
   }
 
-  const TOMB_COLS = ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals', 'actionLogs', 'photos'];
+  const TOMB_COLS = ['categories', 'entries', 'blocks', 'blockTemplates', 'dayTodos', 'actions', 'goals', 'actionLogs', 'photos'];
   const TOMB_TTL = 90 * 86400000;
   function mergeTomb(a, b) {
     const t = {}; const cutoff = Date.now() - TOMB_TTL;
@@ -463,7 +475,7 @@
   function mergeStates(local, remote) {
     if (!remote) return clone(local);
     const out = clone(local);
-    ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(col => { out[col] = mergeListCol(local, remote, col); });
+    ['categories', 'entries', 'blocks', 'blockTemplates', 'dayTodos', 'actions', 'goals'].forEach(col => { out[col] = mergeListCol(local, remote, col); });
     ['actionLogs', 'photos'].forEach(col => { out[col] = mergeMapCol(local, remote, col); });
     out.tombstones = {};
     TOMB_COLS.forEach(col => { out.tombstones[col] = mergeTomb(local.tombstones && local.tombstones[col], remote.tombstones && remote.tombstones[col]); });
@@ -493,6 +505,32 @@
     const m = new Map();
     list.forEach(x => { if (!m.has(x.date)) m.set(x.date, []); m.get(x.date).push(x); });
     return m;
+  }
+
+  // v2.5.0 — 날짜별 오늘의 할 일 (To-Do)
+  function todosOn(date) {
+    return state.dayTodos.filter(t => t.date === date)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+  }
+  function todoBlockOf(t) {
+    return t && t.linkedBlockId ? (state.blocks.find(b => b.id === t.linkedBlockId) || null) : null;
+  }
+  function todoStats(list) {
+    const total = list.length;
+    const done = list.filter(t => t.done).length;
+    return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
+  }
+  // 예정 시간이 있으면 그 시간으로, 없으면 지금 시각(15분 내림) 기준으로 실행 블록 범위를 만든다.
+  function todoBlockRange(t) {
+    const dur = clamp(Number(t.estMin) || 30, 5, 1440);
+    if (t.estStart) {
+      const sm = clamp(toMin(t.estStart), 0, 24 * 60 - 5);
+      return { start: minToHHMM(sm), end: minToHHMM(Math.min(1440, sm + dur)) };
+    }
+    const n = new Date();
+    let sm = Math.floor((n.getHours() * 60 + n.getMinutes()) / 15) * 15;
+    sm = clamp(sm, 6 * 60, Math.max(6 * 60, 24 * 60 - dur));
+    return { start: minToHHMM(sm), end: minToHHMM(Math.min(1440, sm + dur)) };
   }
 
   // action logs
@@ -827,10 +865,69 @@
       <button type="button" class="icon-btn sm" data-action="open-entry" data-id="${e.id}" aria-label="${esc(e.title)} 수정">${I.edit}</button>
     </div>`;
   }
-  function hourBlockHtml(b) {
-    const sh = shadeOfCatId(b.categoryId);
-    return `<button type="button" class="hour-block ${b.kind === 'plan' ? 'plan' : ''} shade-${sh}" data-action="open-block" data-id="${b.id}">
-      <span class="hb-time">${b.start}–${b.end}</span><span class="hb-title">${esc(b.title || '제목 없음')}</span></button>`;
+  // ───────────────────────── day To-Do (v2.5.0) ─────────────────────────
+  const TODO_EST_MIN_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240];
+  function todoCatOptions(sel) {
+    return `<option value="" ${!sel ? 'selected' : ''}>카테고리 없음</option>`
+      + state.categories.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  }
+  function todoEstStartOptions(sel) {
+    let out = `<option value="" ${sel ? '' : 'selected'}>예정 시간</option>`;
+    const mins = [];
+    for (let m = ENTRY_DAY_START_MIN; m <= 23 * 60 + 45; m += ENTRY_STEP_MIN) mins.push(m);
+    if (sel && toMin(sel) >= 0) mins.push(toMin(sel));
+    mins.sort((a, b) => a - b);
+    let prev = null;
+    mins.forEach(m => {
+      if (m === prev) return;
+      prev = m;
+      const v = minToHHMM(m);
+      out += `<option value="${v}" ${v === sel ? 'selected' : ''}>${v}</option>`;
+    });
+    return out;
+  }
+  function todoEstMinOptions(selMin) {
+    const cur = clamp(Math.round(Number(selMin) || 30), 5, 1440);
+    let out = '';
+    TODO_EST_MIN_CHOICES.forEach(m => { out += `<option value="${m}" ${m === cur ? 'selected' : ''}>${m}분</option>`; });
+    if (!TODO_EST_MIN_CHOICES.includes(cur)) out += `<option value="${cur}" selected>${cur}분</option>`;
+    return out;
+  }
+  function todoRowHtml(t) {
+    const cat = t.categoryId ? state.categories.find(c => c.id === t.categoryId) : null;
+    const blk = todoBlockOf(t);
+    const meta = [];
+    if (cat) meta.push(`<span class="todo-chip todo-cat"><i class="todo-dot" style="background:var(--sh${clampShade(cat.shade)})"></i>${esc(cat.name)}</span>`);
+    if (t.estStart) meta.push(`<span class="todo-chip todo-est">${esc(t.estStart)} · ${clamp(Math.round(Number(t.estMin) || 30), 5, 1440)}분 예정</span>`);
+    if (blk) meta.push(`<span class="todo-chip todo-linked">⏱️ ${esc(blk.start)}–${esc(blk.end)} 기록됨</span>`);
+    return `<div class="todo-row ${t.done ? 'done' : ''}" data-todo-id="${t.id}" data-date="${t.date}">
+      <button type="button" class="rcheck todo-check ${t.done ? 'on' : ''}" data-action="toggle-todo" data-id="${t.id}" aria-label="${esc(t.title)} 완료 전환" aria-pressed="${t.done}">${t.done ? I.check : ''}</button>
+      <div class="todo-main">
+        <button type="button" class="todo-title" data-action="edit-todo" data-id="${t.id}" title="눌러서 수정">${esc(t.title)}</button>
+        ${meta.length ? `<div class="todo-meta">${meta.join('')}</div>` : ''}
+      </div>
+      <button type="button" class="btn sm todo-record ${blk ? 'recorded' : ''}" data-action="todo-record" data-id="${t.id}" aria-label="${esc(t.title)} 실행 타임블록 기록">⏱️ 실행 기록</button>
+      <button type="button" class="icon-btn sm" data-action="delete-todo" data-id="${t.id}" aria-label="${esc(t.title)} 삭제">${I.trash}</button>
+    </div>`;
+  }
+  function todoCardHtml(ds) {
+    const list = todosOn(ds);
+    const st = todoStats(list);
+    const allDone = st.total > 0 && st.done === st.total;
+    const listHtml = list.length ? list.map(todoRowHtml).join('')
+      : `<div class="todo-empty"><span class="hand">오늘의 할 일을 적어 보세요</span><span>전날 밤이나 아침에 미리 적어 두고 하나씩 체크해 보세요.</span></div>`;
+    return `<div class="card day-todo ${allDone ? 'all-done' : ''}" data-day-todo data-date="${ds}">
+      <div class="card-head todo-head">
+        <div class="todo-head-title"><h2>오늘의 할 일 (To-Do)</h2><span class="card-note hand">미리 적고 하나씩 체크</span></div>
+        <span class="todo-badge" data-todo-badge>${st.done} / ${st.total} 완료 · ${st.pct}%</span>
+      </div>
+      <div class="todo-progress" role="progressbar" aria-label="오늘의 할 일 달성률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${st.pct}"><span class="todo-bar" data-todo-bar style="width:${st.pct}%"></span></div>
+      <form class="todo-add" data-form="todo-add" data-date="${ds}" autocomplete="off">
+        <input type="text" name="title" placeholder="할 일을 입력하고 Enter — 예: 로고 시안 2차 정리" maxlength="80" aria-label="할 일 제목">
+        <button type="submit" class="btn primary sm todo-add-btn">${I.plus} 추가</button>
+      </form>
+      <div class="todo-list" data-todo-list>${listHtml}</div>
+    </div>`;
   }
 
   // 주간 캘린더: 월~일 7열 세로 컬럼 (좁은 화면에서는 7열 그리드 내부만 가로 스크롤)
@@ -897,56 +994,51 @@
   function getDayHourPx() { return window.innerWidth <= 560 ? 30 : (window.innerWidth <= 960 ? 38 : 44); }
   function getTbHourPx() { return window.innerWidth <= 560 ? 26 : (window.innerWidth <= 960 ? 30 : 36); }
 
-  function dayTimelineHtml(ds, bs, hourPx) {
-    const rangeStart = 6, rangeEnd = 24;
-    const labels = [];
-    for (let h = rangeStart; h <= rangeEnd; h++) labels.push(`<span class="tl-hour" style="top:${((h - rangeStart) * hourPx).toFixed(1)}px">${pad2(h)}:00</span>`);
-    const blocks = bs.filter(b => b.kind === 'actual').map(b => {
-      const g = blockGeom(b, rangeStart, rangeEnd, hourPx); if (!g) return '';
-      return tblockHtml(b, g.top, g.height);
-    }).join('');
-    let nowLine = '';
-    if (ds === todayStr()) {
-      const n = new Date(); const mins = n.getHours() * 60 + n.getMinutes();
-      if (mins >= rangeStart * 60 && mins <= rangeEnd * 60) nowLine = `<div class="now-line" style="top:${((mins - rangeStart * 60) / 60 * hourPx).toFixed(1)}px"></div>`;
-    }
-    return `<div class="tl" style="--hour-h:${hourPx}px">
-      <div class="tl-ruler" aria-hidden="true">${labels.join('')}</div>
-      <div class="tl-track" data-track-date="${ds}" data-track-kind="" data-range-start="${rangeStart}" data-range-end="${rangeEnd}" data-hour-px="${hourPx}">
-        <div class="tl-gridlines"></div>${blocks}${nowLine}
-      </div></div>`;
+  // v2.5.0 — 일간 오른쪽 패널: 계획(Plan) vs 실행(Actual) 직관 비교 타임박스 (기존 타임박스 탭 통합)
+  function dayTbPanelHtml(ds, bs, hourPx) {
+    const plan = bs.filter(b => b.kind === 'plan');
+    const actual = bs.filter(b => b.kind === 'actual');
+    return `<div class="card day-tl" data-day-tb-panel data-date="${ds}">
+      <div class="card-head day-tl-head">
+        <div class="todo-head-title"><h2>계획 vs 실행</h2><span class="card-note hand">타임박스</span></div>
+        <div class="day-tl-tools">
+          <button type="button" class="btn sm" data-action="import-plan-to-actual">${I.refresh} 계획 → 실행 가져오기</button>
+          <button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>
+        </div>
+      </div>
+      <div class="tb-grid day-tb-grid">${timeboxColHtml(ds, 'plan', plan, hourPx, true)}${timeboxColHtml(ds, 'actual', actual, hourPx, true)}</div>
+    </div>`;
   }
 
   function dayHtml() {
     const ds = ui.date; const d = fromDateStr(ds); const today = todayStr();
     const es = entriesOn(ds), bs = blocksOn(ds);
-    const hourPx = getDayHourPx();
+    const tbHourPx = getTbHourPx();
+    const todoStat = todoStats(todosOn(ds));
     const planMin = bs.filter(b => b.kind === 'plan').reduce((t, b) => t + durationMin(b.start, b.end), 0);
     const actMin = bs.filter(b => b.kind === 'actual').reduce((t, b) => t + durationMin(b.start, b.end), 0);
+    // v2.5.0: 왼쪽 '시간별 메모 · 감상'은 순수 기록(entry)만 표시한다.
+    // 타임블록(plan/actual)은 오른쪽 '계획 vs 실행 타임박스'가 전담하므로 여기서는 중복 렌더하지 않는다.
     const rows = [];
     for (let h = 6; h <= 24; h++) {
       const hEntries = es.filter(e => { const sm = entryStartMin(e); return sm != null && sm >= ENTRY_DAY_START_MIN && Math.floor(sm / 60) === h; });
-      const hBlocks = h === 24 ? [] : bs.filter(b => Math.floor(blockStartMin(b) / 60) === h);
-      rows.push(`<div class="hour-row ${hEntries.length || hBlocks.length ? 'has-items' : ''}" data-hour="${h}">
+      rows.push(`<div class="hour-row ${hEntries.length ? 'has-items' : ''}" data-hour="${h}">
         <span class="hour-label">${pad2(h)}:00</span>
-        <div class="hour-items">${hEntries.map(e => entryRowHtml(e)).join('')}${hBlocks.map(hourBlockHtml).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="${h}" aria-label="${h}시 항목 추가">＋</button></div>
+        <div class="hour-items">${hEntries.map(e => entryRowHtml(e)).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="${h}" aria-label="${h}시 항목 추가">＋</button></div>
       </div>`);
     }
     const untimed = es.filter(e => { const sm = entryStartMin(e); return sm == null || sm < ENTRY_DAY_START_MIN; });
     const untimedHtml = `<div class="hour-row untimed"><span class="hour-label">메모</span><div class="hour-items">${untimed.map(e => entryRowHtml(e)).join('')}<button type="button" class="hour-add" data-action="add-entry" data-date="${ds}" data-hour="" aria-label="시간 미지정 항목 추가">＋</button></div></div>`;
-    return pageHead('CALENDAR · DAY', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('day-prev', 'day-today', 'day-next', null, `<button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>`))
-      + `<div class="month-legend"><span>할 일·기록 <b>${es.length}개</b></span><span>실행 <b>${formatDuration(actMin)}</b></span><span>계획 <b>${formatDuration(planMin)}</b></span>${ds === today ? '<span>오늘</span>' : ''}</div>`
+    return pageHead('CALENDAR · DAY', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('day-prev', 'day-today', 'day-next'))
+      + `<div class="month-legend day-legend"><span>할 일 <b>${todoStat.done} / ${todoStat.total}</b></span><span>계획 <b>${formatDuration(planMin)}</b></span><span>실행 <b>${formatDuration(actMin)}</b></span></div>`
+      + todoCardHtml(ds)
       + `<div class="day-grid">
           <div class="card day-list">
-            <div class="card-head"><h2>시간별 체크 · 메모</h2><span class="hand card-note">06 — 24</span></div>
+            <div class="card-head"><h2>시간별 메모 · 감상</h2><span class="hand card-note">06 — 24</span></div>
             ${untimedHtml}
             <div class="hour-rows">${rows.join('')}</div>
           </div>
-          <div class="card day-tl">
-            <div class="card-head"><h2>타임라인</h2><button type="button" class="btn sm" data-action="add-block" data-date="${ds}" data-kind="actual">＋ 타임블록</button></div>
-            ${dayTimelineHtml(ds, bs, hourPx)}
-            <p class="rep-note">${bs.some(b => b.kind === 'actual') ? '실행 블록을 끌어 옮기거나, 빈 곳을 드래그해 새 블록을 만들 수 있어요. 계획 블록은 타임박스에서 봐요.' : '빈 곳을 클릭하거나 드래그해 실행 타임블록을 추가해 보세요.'}</p>
-          </div>
+          ${dayTbPanelHtml(ds, bs, tbHourPx)}
         </div>`;
   }
 
@@ -1085,8 +1177,8 @@
     el.innerHTML = pageHead('ACTIONS & HABITS', `행동 &amp; 습관`, '') + seg + body;
   }
 
-  // ───────────────────────── timebox view ─────────────────────────
-  function timeboxColHtml(date, kind, blocks, hourPx) {
+  // ───────────────────────── plan vs actual columns (v2.5.0: 일간 탭 오른쪽 패널에 통합) ─────────────────────────
+  function timeboxColHtml(date, kind, blocks, hourPx, nested) {
     const labels = [];
     for (let h = 0; h <= 24; h++) labels.push(`<span class="tb-hour" style="top:${(h * hourPx).toFixed(1)}px">${pad2(h)}:00</span>`);
     const total = blocks.reduce((t, b) => t + durationMin(b.start, b.end), 0);
@@ -1094,7 +1186,7 @@
       const g = blockGeom(b, 0, 24, hourPx); if (!g) return '';
       return tblockHtml(b, g.top, g.height);
     }).join('');
-    return `<div class="card tb-col" data-kind="${kind}">
+    return `<div class="${nested ? 'tb-panel' : 'card'} tb-col" data-kind="${kind}">
       <div class="tb-head">
         <div class="tb-head-title"><span class="tb-kind">${kind === 'plan' ? '계획' : '실행'}</span><span class="tb-kind-en">${kind === 'plan' ? 'PLAN' : 'ACTUAL'}</span></div>
         <span class="tb-total">${formatDuration(total)}</span>
@@ -1107,15 +1199,6 @@
         </div>
       </div>
     </div>`;
-  }
-  function timeboxHtml() {
-    const ds = ui.tbDate; const d = fromDateStr(ds);
-    const bs = blocksOn(ds);
-    const hourPx = getTbHourPx();
-    const plan = bs.filter(b => b.kind === 'plan'), actual = bs.filter(b => b.kind === 'actual');
-    return pageHead('TIMEBOX · PLAN vs ACTUAL', `${d.getMonth() + 1}.${d.getDate()} (${WEEKDAYS[d.getDay()]}) <span class="h-sub">${d.getFullYear()}</span>`, navTools('tb-prev', 'tb-today', 'tb-next', null, `<button type="button" class="btn sm" data-action="import-plan-to-actual">${I.refresh} 계획 → 실행 가져오기</button><button type="button" class="btn sm" data-action="open-template-picker">${I.star} 템플릿 불러오기</button>`))
-      + `<div class="month-legend"><span>계획 <b>${formatDuration(plan.reduce((t, b) => t + durationMin(b.start, b.end), 0))}</b></span><span>실행 <b>${formatDuration(actual.reduce((t, b) => t + durationMin(b.start, b.end), 0))}</b></span><span>블록을 끌어 옮기고, 아래 손잡이로 길이를 조절해요</span></div>`
-      + `<div class="tb-grid">${timeboxColHtml(ds, 'plan', plan, hourPx)}${timeboxColHtml(ds, 'actual', actual, hourPx)}</div>`;
   }
 
   // ───────────────────────── report view ─────────────────────────
@@ -1226,7 +1309,7 @@
     const catRows = rep.cats.length ? rep.cats.map(({ cat, min }) => {
       const pct = Math.round(min / total * 100);
       return `<div class="cat-row"><span class="sw" style="background:var(--sh${clampShade(cat.shade)})"></span><span class="cat-name">${esc(cat.name)}</span><span class="cat-bar"><i style="width:${pct}%"></i></span><span class="cat-time">${formatDuration(min)}</span><span class="cat-pct">${pct}%</span></div>`;
-    }).join('') : `<p class="sr-empty">이 기간에는 실행(Actual) 타임블록이 없어요. 타임박스나 일간 타임라인에서 블록을 추가해 보세요.</p>`;
+    }).join('') : `<p class="sr-empty">이 기간에는 실행(Actual) 타임블록이 없어요. 일간 탭의 ‘계획 vs 실행 타임박스’에서 블록을 추가해 보세요.</p>`;
     const hbars = rep.hourMin.map((v, h) => {
       const pct = v > 0 ? Math.max(3, v / maxHour * 100) : 0;
       const isPeak = v > 0 && v === maxHour;
@@ -1432,7 +1515,7 @@
         <section class="card set-card tpl-manage-card">
           <div class="card-head"><div><p class="eyebrow">TEMPLATES</p><h2>자주 쓰는 블록 템플릿</h2></div><span class="hand card-note">저장 ${state.blockTemplates.length}개</span></div>
           <div data-tpl-manage>${templateManageRowsHtml()}</div>
-          <p class="data-note">타임블록 추가·수정 모달에서 <b>★ 자주 쓰는 블록으로 저장</b>을 누르면 여기에 모여요. 타임박스·일간 상단의 <b>템플릿 불러오기</b>에서 여러 개를 골라 보고 있는 날짜에 한 번에 추가할 수 있어요.</p>
+          <p class="data-note">타임블록 추가·수정 모달에서 <b>★ 자주 쓰는 블록으로 저장</b>을 누르면 여기에 모여요. 일간 탭 상단의 <b>템플릿 불러오기</b>에서 여러 개를 골라 보고 있는 날짜에 한 번에 추가할 수 있어요.</p>
         </section>
 
         <section class="card set-card">
@@ -1774,16 +1857,18 @@
     return { id: uid('blk'), date: p.date, kind: 'actual', title: p.title, start: p.start, end: p.end,
       categoryId: catIds.has(p.categoryId) ? p.categoryId : ((state.categories[0] && state.categories[0].id) || ''), createdAt: ts, updatedAt: ts };
   }
-  function undoCreatedActualBlocks(created) {
+  function undoCreatedActualBlocks(created, msg) {
     const ids = new Set(created.map(b => b.id));
     const ts = nowTs();
     state.blocks = state.blocks.filter(b => !ids.has(b.id));
     created.forEach(b => { state.tombstones.blocks[b.id] = ts; });
+    // v2.5.0: 할 일(To-Do)에 연결된 실행 블록을 되돌렸다면 연결도 함께 해제한다.
+    state.dayTodos.forEach(t => { if (t.linkedBlockId && ids.has(t.linkedBlockId)) { t.linkedBlockId = null; t.updatedAt = ts; } });
     mutate();
-    showToast('가져온 실행 블록을 되돌렸어요');
+    showToast(msg || '가져온 실행 블록을 되돌렸어요');
   }
   function importPlanToActual() {
-    const date = ui.tbDate || todayStr();
+    const date = ui.date || todayStr();
     const dateBlocks = blocksOn(date);
     const plans = dateBlocks.filter(b => b.kind === 'plan');
     if (!plans.length) { showToast('이 날짜에 가져올 계획(Plan) 블록이 없어요'); return; }
@@ -1881,6 +1966,109 @@
   function toggleEntry(id) {
     const e = state.entries.find(x => x.id === id); if (!e) return;
     e.done = !e.done; e.updatedAt = nowTs(); mutate();
+  }
+
+  // ───────────────────────── day To-Do mutations (v2.5.0) ─────────────────────────
+  function addTodoFromForm(form) {
+    const fd = new FormData(form);
+    const title = String(fd.get('title') || '').trim();
+    if (!title) { showToast('할 일 제목을 입력해 주세요'); const bad = form.querySelector('input[name="title"]'); if (bad) bad.focus(); return; }
+    const date = form.dataset.date || ui.date || todayStr();
+    const categoryId = String(fd.get('categoryId') || '');
+    const estStart = /^\d{1,2}:\d{2}$/.test(String(fd.get('estStart') || '')) ? String(fd.get('estStart')) : '';
+    const estMin = clamp(Math.round(Number(fd.get('estMin')) || 30), 5, 1440);
+    const ts = nowTs();
+    state.dayTodos.push({ id: uid('todo'), date, title, done: false, categoryId, estStart, estMin, linkedBlockId: null, createdAt: ts, updatedAt: ts });
+    // 연속 입력을 위해 빠른 추가 바의 선택값(카테고리·예정 시간)을 다음 입력에도 유지한다.
+    ui.todoDraft = { categoryId, estStart, estMin };
+    mutate();
+    showToast(estStart ? `할 일을 추가했어요 (${estStart} · ${estMin}분 예정)` : '할 일을 추가했어요');
+    const inp = $('#view-calendar .day-todo input[name="title"]');
+    if (inp) { try { inp.focus(); } catch (e) { /* noop */ } }
+  }
+  function toggleTodo(id) {
+    const t = state.dayTodos.find(x => x.id === id); if (!t) return;
+    t.done = !t.done; t.updatedAt = nowTs();
+    mutate();
+    if (!t.done) return;
+    const blk = todoBlockOf(t);
+    if (blk) { showToast(`완료! 실행 타임블록에 이미 기록되어 있어요 (${blk.start}–${blk.end})`); return; }
+    const dur = clamp(Number(t.estMin) || 30, 5, 1440);
+    const when = t.estStart ? `${t.estStart}부터 ${dur}분` : `지금부터 ${dur}분`;
+    showToast(`완료! ${when} 실행 타임블록으로 기록할까요?`, { actionLabel: '⏱️ 타임블록에 기록', duration: 6500, onAction: () => recordTodoBlockOneClick(id) });
+  }
+  function recordTodoBlockOneClick(id) {
+    const t = state.dayTodos.find(x => x.id === id); if (!t) return;
+    const existing = todoBlockOf(t);
+    if (existing) { showToast(`이미 실행 타임블록에 기록되어 있어요 (${existing.start}–${existing.end})`); return; }
+    const r = todoBlockRange(t);
+    const ts = nowTs();
+    const catIds = new Set(state.categories.map(c => c.id));
+    const categoryId = catIds.has(t.categoryId) ? t.categoryId : ((state.categories[0] && state.categories[0].id) || '');
+    const blk = { id: uid('blk'), date: t.date, kind: 'actual', title: t.title, start: r.start, end: r.end, categoryId, createdAt: ts, updatedAt: ts };
+    state.blocks.push(blk);
+    t.linkedBlockId = blk.id;
+    if (!t.done) t.done = true;
+    t.updatedAt = ts;
+    mutate();
+    closeModal();
+    showToast(`⏱️ 실행 타임블록에 기록했어요 (${r.start}–${r.end})`, { actionLabel: '실행취소', onAction: () => undoCreatedActualBlocks([blk], '실행 타임블록 기록을 되돌렸어요') });
+  }
+  function openTodoModal(id) {
+    const t = id ? state.dayTodos.find(x => x.id === id) : null;
+    const date = t ? t.date : (ui.date || todayStr());
+    const draft = ui.todoDraft || { categoryId: '', estStart: '', estMin: 30 };
+    const catId = t ? (t.categoryId || '') : draft.categoryId;
+    const estStart = t ? (t.estStart || '') : draft.estStart;
+    const estMin = t ? (t.estMin || 30) : draft.estMin;
+    openModal(`<div class="modal-head"><h3>${t ? '할 일 수정' : '할 일 추가'}</h3><button type="button" class="icon-btn sm" data-action="modal-close" aria-label="닫기">${I.x}</button></div>
+      <form class="modal-form" data-form="todo" data-id="${t ? t.id : ''}" data-date="${date}" autocomplete="off">
+        <p class="page-sub" style="margin-top:-8px">${fmtKoLong(date)}</p>
+        <label class="field"><span>할 일</span><input type="text" name="title" value="${esc(t ? t.title : '')}" placeholder="예: 로고 시안 2차 정리" maxlength="80" required></label>
+        <div class="field-row three">
+          <label class="field"><span>카테고리</span><select name="categoryId">${todoCatOptions(catId)}</select></label>
+          <label class="field"><span>예정 시작</span><select name="estStart">${todoEstStartOptions(estStart)}</select></label>
+          <label class="field"><span>예정 시간</span><select name="estMin">${todoEstMinOptions(estMin)}</select></label>
+        </div>
+        ${t ? `<label class="todo-done-toggle"><input type="checkbox" name="done" ${t.done ? 'checked' : ''}><span>완료한 일로 표시</span></label>` : ''}
+        <div class="modal-actions">
+          ${t ? `<button type="button" class="btn danger sm spacer" data-action="delete-todo" data-id="${t.id}">${I.trash} 삭제</button>` : ''}
+          <button type="button" class="btn ghost" data-action="modal-close">취소</button>
+          <button type="submit" class="btn primary">${t ? '저장' : '할 일 추가'}</button>
+        </div>
+      </form>`);
+  }
+  function openTodoRecordModal(id) {
+    const t = state.dayTodos.find(x => x.id === id); if (!t) return;
+    const blk = todoBlockOf(t);
+    const r = blk ? { start: blk.start, end: blk.end } : todoBlockRange(t);
+    const catId = blk ? blk.categoryId : (t.categoryId || (state.categories[0] && state.categories[0].id) || '');
+    openModal(`<div class="modal-head"><h3>실행 타임블록 기록</h3><button type="button" class="icon-btn sm" data-action="modal-close" aria-label="닫기">${I.x}</button></div>
+      <form class="modal-form" data-form="todo-record" data-id="${t.id}" data-date="${t.date}" autocomplete="off">
+        <p class="page-sub" style="margin-top:-8px">${fmtKoLong(t.date)} · 완료 체크와 함께 실행(Actual) 타임블록을 남겨요.</p>
+        <label class="field"><span>할 일 (블록 제목)</span><input type="text" name="title" value="${esc(t.title)}" maxlength="60" required></label>
+        <div class="field-row three">
+          <label class="field"><span>시작</span><select name="start">${timeOptions('start', r.start)}</select></label>
+          <label class="field"><span>종료</span><select name="end">${timeOptions('end', r.end)}</select></label>
+          <label class="field"><span>카테고리</span><select name="categoryId">${state.categories.map(c => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-action="modal-close">취소</button>
+          <button type="submit" class="btn primary">${blk ? '실행 블록 수정' : '실행 블록 기록'}</button>
+        </div>
+      </form>`);
+  }
+  function deleteTodoWithUndo(id) {
+    const idx = state.dayTodos.findIndex(x => x.id === id); if (idx < 0) return;
+    const ts = nowTs();
+    const item = state.dayTodos.splice(idx, 1)[0];
+    const prevTomb = state.tombstones.dayTodos[id] || 0;
+    state.tombstones.dayTodos[id] = ts;
+    closeModal(); mutate();
+    showToast('할 일을 삭제했어요', { actionLabel: '실행취소', onAction: () => {
+      if (prevTomb) state.tombstones.dayTodos[id] = prevTomb; else delete state.tombstones.dayTodos[id];
+      item.updatedAt = nowTs(); state.dayTodos.push(item); mutate(); showToast('되돌렸어요');
+    } });
   }
   function deleteEntryWithUndo(id) {
     const idx = state.entries.findIndex(x => x.id === id); if (idx < 0) return;
@@ -2141,7 +2329,7 @@
         const check = normalizeState(raw);
         confirmModal({
           title: '가져온 데이터로 덮어쓸까요?',
-          body: `기록 <b>${check.entries.length}개</b> · 타임블록 ${check.blocks.length}개 · 템플릿 ${check.blockTemplates.length}개 · 행동 ${check.actions.length}개 · 목표 ${check.goals.length}개 · 사진 ${Object.keys(check.photos).length}장이 들어 있어요. 지금 데이터는 이 내용으로 바뀌어요.`,
+          body: `기록 <b>${check.entries.length}개</b> · 타임블록 ${check.blocks.length}개 · 템플릿 ${check.blockTemplates.length}개 · 할 일 ${check.dayTodos.length}개 · 행동 ${check.actions.length}개 · 목표 ${check.goals.length}개 · 사진 ${Object.keys(check.photos).length}장이 들어 있어요. 지금 데이터는 이 내용으로 바뀌어요.`,
           confirmLabel: '가져오기',
           onConfirm: () => applyImported(check)
         });
@@ -2153,7 +2341,7 @@
   function applyImported(imported) {
     const ts = nowTs();
     const oldTomb = emptyTombstones();
-    ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(k => {
+    ['categories', 'entries', 'blocks', 'blockTemplates', 'dayTodos', 'actions', 'goals'].forEach(k => {
       const newIds = new Set((imported[k] || []).map(x => x.id));
       (state[k] || []).forEach(item => { if (!newIds.has(item.id)) oldTomb[k][item.id] = ts; });
       (imported[k] || []).forEach(item => { item.updatedAt = Math.max(item.updatedAt || 0, ts); if (!item.createdAt) item.createdAt = ts; });
@@ -2174,12 +2362,12 @@
     const cloudNote = window.TimePlannerSync && window.TimePlannerSync.isConfigured() ? ' 연결된 클라우드 데이터도 함께 비워져요.' : '';
     confirmModal({
       title: '모든 데이터를 초기화할까요?',
-      body: '기록 · 타임블록 · 템플릿 · 행동 · 목표 · 카테고리와 사진이 처음 상태로 돌아가요. 이 작업은 되돌릴 수 없어요.' + cloudNote,
+      body: '할 일(To-Do) · 기록 · 타임블록 · 템플릿 · 행동 · 목표 · 카테고리와 사진이 처음 상태로 돌아가요. 이 작업은 되돌릴 수 없어요.' + cloudNote,
       confirmLabel: '전부 초기화', danger: true,
       onConfirm: () => {
         const ts = nowTs();
         const oldTomb = emptyTombstones();
-        ['categories', 'entries', 'blocks', 'blockTemplates', 'actions', 'goals'].forEach(k => { (state[k] || []).forEach(item => { oldTomb[k][item.id] = ts; }); });
+        ['categories', 'entries', 'blocks', 'blockTemplates', 'dayTodos', 'actions', 'goals'].forEach(k => { (state[k] || []).forEach(item => { oldTomb[k][item.id] = ts; }); });
         ['actionLogs', 'photos'].forEach(k => { Object.keys(state[k] || {}).forEach(key => { if ((state[k][key].updatedAt || 0) < ts) oldTomb[k][key] = ts; }); });
         const fresh = freshState();
         ['categories', 'actions'].forEach(k => fresh[k].forEach(item => { item.updatedAt = ts; item.createdAt = ts; }));
@@ -2285,7 +2473,6 @@
     switch (view) {
       case 'calendar': return `calendar/${ui.calSub}`;
       case 'actions': return `actions/${ui.actSub}`;
-      case 'timebox': return 'timebox';
       case 'report': return `report/${ui.reportPeriod}`;
       case 'goals': return 'goals';
       case 'settings': return 'settings';
@@ -2299,15 +2486,19 @@
   function applyHash(h) {
     const parts = String(h || '').replace(/^#/, '').split('/');
     const v = parts[0], sub = parts[1];
-    if (['calendar', 'actions', 'timebox', 'report', 'goals', 'settings'].includes(v)) ui.view = v;
+    // v2.5.0: 타임박스 탭 제거 — 옛 #timebox 해시는 에러 없이 일간 탭으로 자연스럽게 폴백한다.
+    if (v === 'timebox' || (v === 'calendar' && sub === 'timebox')) { ui.view = 'calendar'; ui.calSub = 'day'; return; }
+    if (['calendar', 'actions', 'report', 'goals', 'settings'].includes(v)) ui.view = v;
     if (v === 'calendar' && ['month', 'year', 'week', 'day'].includes(sub)) ui.calSub = sub;
     if (v === 'actions' && ['today', 'table', 'tracker'].includes(sub)) ui.actSub = sub;
     if (v === 'report' && ['week', 'month'].includes(sub)) ui.reportPeriod = sub;
   }
   function scrollTop() { try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); } }
   function navigate(view) {
-    if (!['calendar', 'actions', 'timebox', 'report', 'goals', 'settings'].includes(view)) view = 'calendar';
-    ui.view = view; syncHash(); render(); scrollTop();
+    if (view === 'timebox') { ui.view = 'calendar'; ui.calSub = 'day'; } // 옛 타임박스 탭/링크 폴백 → 일간 탭
+    else if (['calendar', 'actions', 'report', 'goals', 'settings'].includes(view)) ui.view = view;
+    else ui.view = 'calendar';
+    syncHash(); render(); scrollTop();
   }
   function openDate(ds) {
     if (!ds) return;
@@ -2335,7 +2526,6 @@
     });
     if (ui.view === 'calendar') renderCalendar();
     else if (ui.view === 'actions') renderActions();
-    else if (ui.view === 'timebox') { const el = $('#view-timebox'); el.innerHTML = timeboxHtml(); }
     else if (ui.view === 'report') renderReport();
     else if (ui.view === 'goals') renderGoals();
     else if (ui.view === 'settings') renderSettings();
@@ -2400,15 +2590,18 @@
       case 'day-next': openDate(addDaysStr(ui.date, 1)); break;
       case 'day-today': openDate(todayStr()); break;
       case 'toggle-entry': toggleEntry(ds.id); break;
-      case 'open-entry': openEntryModal({ id: ds.id }); break;
-      case 'add-entry': openEntryModal({ date: ds.date, hour: ds.hour === '' || ds.hour == null ? null : Number(ds.hour) }); break;
+      case 'toggle-todo': toggleTodo(ds.id); break;
+      case 'edit-todo': openTodoModal(ds.id); break;
+      case 'delete-todo': deleteTodoWithUndo(ds.id); break;
+      case 'todo-record': openTodoRecordModal(ds.id); break;
+      case 'open-entry': openEntryModal({ id: ds.id }); break;      case 'add-entry': openEntryModal({ date: ds.date, hour: ds.hour === '' || ds.hour == null ? null : Number(ds.hour) }); break;
       case 'add-block': openBlockModal({ date: ds.date, kind: ds.kind || 'actual' }); break;
       case 'open-block': openBlockModal({ id: ds.id }); break;
       case 'import-plan-to-actual': importPlanToActual(); break;
       case 'copy-block-to-actual': copyBlockToActual(ds.id); break;
       case 'save-block-template': saveBlockTemplateFromModal(); break;
       case 'apply-block-template': applyBlockTemplate(ds.id); break;
-      case 'open-template-picker': openTemplatePicker(ui.view === 'timebox' ? ui.tbDate : ui.date); break;
+      case 'open-template-picker': openTemplatePicker(ui.date); break;
       case 'delete-block-template': deleteBlockTemplate(ds.id); break;
       case 'add-selected-templates': addSelectedTemplates(); break;
       case 'act-sub': ui.actSub = ds.sub; syncHash(); render(); scrollTop(); break;
@@ -2424,16 +2617,15 @@
       case 'tracker-next': ui.trackerMonth = shiftMonth(ui.trackerMonth, 1); render(); break;
       case 'tracker-today': { const t = new Date(); ui.trackerMonth = { y: t.getFullYear(), m: t.getMonth() }; render(); break; }
       case 'toggle-track': toggleTrack(ds.date, ds.id); break;
-      case 'tb-prev': ui.tbDate = addDaysStr(ui.tbDate, -1); render(); break;
-      case 'tb-next': ui.tbDate = addDaysStr(ui.tbDate, 1); render(); break;
-      case 'tb-today': ui.tbDate = todayStr(); render(); break;
+      case 'tb-prev': ui.date = addDaysStr(ui.date, -1); render(); break;
+      case 'tb-next': ui.date = addDaysStr(ui.date, 1); render(); break;
+      case 'tb-today': ui.date = todayStr(); render(); break;
       case 'report-period': ui.reportPeriod = ds.period === 'month' ? 'month' : 'week'; syncHash(); render(); break;
       case 'report-prev': ui.reportAnchor = shiftReport(ui.reportAnchor, -1); render(); break;
       case 'report-next': ui.reportAnchor = shiftReport(ui.reportAnchor, 1); render(); break;
       case 'report-today': ui.reportAnchor = todayStr(); render(); break;
       case 'report-jump':
-        if (ds.kind === 'block') { ui.tbDate = ds.date; navigate('timebox'); }
-        else openDate(ds.date);
+        openDate(ds.date);
         break;
       case 'goal-filter': ui.goalFilter = ['all', 'active', 'done'].includes(ds.filter) ? ds.filter : 'all'; render(); break;
       case 'add-goal': openGoalModal(); break;
@@ -2497,6 +2689,56 @@
     e.preventDefault();
     const kind = form.dataset.form;
     const fd = new FormData(form);
+    if (kind === 'todo-add') {
+      addTodoFromForm(form);
+      return;
+    } else if (kind === 'todo') {
+      const id = form.dataset.id; const date = form.dataset.date || ui.date || todayStr();
+      const title = String(fd.get('title') || '').trim();
+      if (!title) { showToast('할 일 제목을 입력해 주세요'); return; }
+      const categoryId = String(fd.get('categoryId') || '');
+      const estStartRaw = String(fd.get('estStart') || '');
+      const estStart = /^\d{1,2}:\d{2}$/.test(estStartRaw) ? estStartRaw : '';
+      const estMin = clamp(Math.round(Number(fd.get('estMin')) || 30), 5, 1440);
+      const ts = nowTs();
+      if (id) {
+        const t = state.dayTodos.find(x => x.id === id);
+        if (t) {
+          t.title = title; t.categoryId = categoryId; t.estStart = estStart; t.estMin = estMin;
+          if (form.querySelector('input[name="done"]')) t.done = fd.get('done') === 'on';
+          t.updatedAt = ts;
+        }
+        mutate(); closeModal(); showToast('할 일을 수정했어요');
+      } else {
+        state.dayTodos.push({ id: uid('todo'), date, title, done: false, categoryId, estStart, estMin, linkedBlockId: null, createdAt: ts, updatedAt: ts });
+        mutate(); closeModal(); showToast('할 일을 추가했어요');
+      }
+      return;
+    } else if (kind === 'todo-record') {
+      const id = form.dataset.id;
+      const t = state.dayTodos.find(x => x.id === id);
+      if (!t) { closeModal(); return; }
+      const title = String(fd.get('title') || '').trim();
+      if (!title) { showToast('블록 제목을 입력해 주세요'); return; }
+      const start = String(fd.get('start') || '09:00'), end = String(fd.get('end') || '10:00');
+      const categoryId = String(fd.get('categoryId') || '');
+      if (toMin(end) <= toMin(start)) { showToast('종료 시간은 시작 시간보다 뒤여야 해요'); return; }
+      const ts = nowTs();
+      const existing = todoBlockOf(t);
+      if (existing) {
+        Object.assign(existing, { date: t.date, kind: 'actual', title, start, end, categoryId, updatedAt: ts });
+        if (!t.done) t.done = true;
+        t.updatedAt = ts;
+        mutate(); closeModal(); showToast('실행 타임블록을 수정했어요');
+      } else {
+        const blk = { id: uid('blk'), date: t.date, kind: 'actual', title, start, end, categoryId, createdAt: ts, updatedAt: ts };
+        state.blocks.push(blk);
+        t.linkedBlockId = blk.id; t.done = true; t.updatedAt = ts;
+        mutate(); closeModal();
+        showToast(`⏱️ 실행 타임블록에 기록했어요 (${start}–${end})`, { actionLabel: '실행취소', onAction: () => undoCreatedActualBlocks([blk], '실행 타임블록 기록을 되돌렸어요') });
+      }
+      return;
+    }
     if (kind === 'entry') {
       const id = form.dataset.id; const date = form.dataset.date;
       const title = String(fd.get('title') || '').trim();
@@ -2785,7 +3027,7 @@
     document.addEventListener('change', handleChange);
     document.addEventListener('input', handleInput);
     document.addEventListener('keydown', handleKeydown);
-    window.addEventListener('hashchange', () => { applyHash(location.hash); render(); });
+    window.addEventListener('hashchange', () => { applyHash(location.hash); syncHash(); render(); });
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; });
     window.addEventListener('appinstalled', () => { deferredPrompt = null; showToast('앱을 설치했어요'); });
 

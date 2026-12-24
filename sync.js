@@ -9,6 +9,7 @@
    - v2.4.0: entry의 startMin/endMin(15분 단위)·linkedBlockId 필드도 상태 객체 그대로 보존·병합
    - v2.4.1: 설정(time-planner-sync-v1)은 init()에서 앱 첫 렌더 전에 복원되고,
      connect/disconnect/sync 외에는 saveCfg가 이 키를 지우지 않는다 (업데이트 새로고침에도 유지)
+   - v2.5.0: 날짜별 할 일(dayTodos)과 tombstones.dayTodos도 상태 객체 그대로 보존·병합
    - 로컬 변경 시 디바운스 푸시(1.2s), 45초 폴링, 탭 복귀/온라인 전환 시 동기화
    ══════════════════════════════════════════════════════════════ */
 (function (global) {
